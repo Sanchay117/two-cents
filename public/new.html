@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Post a test · Two Cents</title>
+  <meta name="description" content="Post your app with three small tasks. Strangers try it cold, and you approve each report before they're paid over Fiber.">
+  <meta name="theme-color" content="#f3eee3">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..900;1,6..96,400..900&family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400..700&display=swap">
+  <link rel="stylesheet" href="/css/app.css">
+  <script type="module" src="/js/new.js"></script>
+</head>
+<body>
+<!-- header -->
+  <main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow">Post a test</p>
+        <h1>Get strangers to <em>try your app cold.</em></h1>
+        <p class="lede">Write three small tasks someone new could do in a few minutes. You get a link to share with testers, and nobody is paid until you approve their report.</p>
+      </div>
+    </section>
+    <section class="tight">
+      <div class="wrap two-col">
+        <form class="form card" id="form" novalidate>
+          <label>App name
+            <input name="appName" maxlength="60" required placeholder="Kopi Ledger" autocomplete="off">
+          </label>
+          <label>Link testers will open <span class="hint">Starts with https://</span>
+            <input name="appUrl" type="url" maxlength="300" required placeholder="https://" autocomplete="off">
+          </label>
+          <label>One-line pitch <span class="hint">What it does, and who it's for.</span>
+            <input name="pitch" maxlength="200" required placeholder="Track what your café spends, from your phone." autocomplete="off">
+          </label>
+          <fieldset class="form">
+            <legend>Three tasks <span class="hint">Small and concrete. "Add an expense", not "Explore the app".</span></legend>
+            <label class="task">Task 1 <input name="task" maxlength="160" required autocomplete="off"></label>
+            <label class="task">Task 2 <input name="task" maxlength="160" required autocomplete="off"></label>
+            <label class="task">Task 3 <input name="task" maxlength="160" required autocomplete="off"></label>
+          </fieldset>
+          <div class="row-2">
+            <label>Pay per tester (CKB) <span class="hint">1 to 50</span>
+              <input name="reward" type="number" min="1" max="50" step="1" value="5" required inputmode="numeric">
+            </label>
+            <label>Testers <span class="hint">1 to 10</span>
+              <input name="slots" type="number" min="1" max="10" step="1" value="5" required inputmode="numeric">
+            </label>
+          </div>
+          <p class="error" id="error" role="alert"></p>
+          <button class="btn" type="submit">Post the test</button>
+        </form>
+        <aside class="stack">
+          <div class="card hatched stack">
+            <p class="eyebrow">What it costs</p>
+            <div class="cost" id="cost"></div>
+            <p class="small muted">For comparison: Prolific, a panel for paid research, lists a 42.8% platform fee for companies on <a href="https://www.prolific.com/pricing" target="_blank" rel="noopener">its pricing page</a>.</p>
+          </div>
+          <p class="notice small">On testnet, payouts come from Two Cents' own channel, so posting a test costs you nothing. On mainnet you would top up a balance first.</p>
+        </aside>
+      </div>
+    </section>
+  </main>
+<!-- footer -->
+</body>
+</html>

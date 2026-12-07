@@ -1,0 +1,201 @@
+// Shared helpers for every Two Cents page: API calls, formatting, the
+// engraved patterns (drawn as SVG, no image files), and the pieces of UI
+// that more than one page shows: a tester's report and a payout note.
+
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+export const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
+
+// ---------- API ----------
+
+export async function api(path, body) {
+  const init =
+    body === undefined
+      ? {}
+      : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+  let res;
+  try {
+    res = await fetch(`/api/${path}`, init);
+  } catch {
+    throw new Error("Can't reach Two Cents right now. Check your connection and try again.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Something went wrong (${res.status}).`);
+  return data;
+}
+
+// ---------- formatting ----------
+
+// Amounts come from the server in shannons. 1 CKB = 100,000,000 shannons.
+export function ckb(shannons, maxDigits = 2) {
+  return (Number(shannons || 0) / 1e8).toLocaleString("en-US", { maximumFractionDigits: maxDigits });
+}
+
+export function duration(seconds) {
+  if (seconds === null || seconds === undefined) return "unknown";
+  const m = Math.floor(seconds / 60);
+  const s = Math.round(seconds % 60);
+  return m ? `${m} min ${s} s` : `${s} s`;
+}
+
+export function ago(ms) {
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 45) return "just now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  return `${Math.round(h / 24)} d ago`;
+}
+
+export const short = (hash, head = 10, tail = 6) => (hash ? `${hash.slice(0, head)}…${hash.slice(-tail)}` : "");
+export const explorerTx = (hash) => `https://testnet.explorer.nervos.org/transaction/${hash}`;
+
+// What the tester is using, sent with each report: "Android phone, 393 px wide".
+export function deviceLabel() {
+  const ua = navigator.userAgent;
+  const kind = /iPhone/.test(ua)
+    ? "iPhone"
+    : /iPad/.test(ua)
+      ? "iPad"
+      : /Android/.test(ua)
+        ? /Mobile/.test(ua)
+          ? "Android phone"
+          : "Android tablet"
+        : /Mac/.test(ua)
+          ? "Mac"
+          : /Windows/.test(ua)
+            ? "Windows PC"
+            : /Linux/.test(ua)
+              ? "Linux PC"
+              : "Unknown device";
+  return `${kind}, ${window.innerWidth} px wide`;
+}
+
+// ---------- page chrome ----------
+
+// The visitor's random name ("Stranger HXNR"), fetched once per page.
+let mePromise;
+export const me = () => (mePromise ??= api("me"));
+
+// Fills every [data-me] element with the visitor's name. Call it again after
+// rendering new markup that contains one.
+export function fillMe(root = document) {
+  me()
+    .then((person) => {
+      for (const el of $$("[data-me]", root)) el.textContent = person.handle;
+    })
+    .catch(() => {});
+}
+
+// Puts the visitor's name in the header, and draws the footer band.
+export function initChrome() {
+  fillMe();
+  for (const el of $$("[data-band]")) el.innerHTML = waveBand({ lines: 16, amp: 34, height: 120 });
+}
+
+// ---------- engraved patterns ----------
+
+// Cheque-style security lines: a band of sine waves, each shifted a little,
+// with an amplitude that swells and shrinks along the band.
+export function waveBand({ width = 1200, height = 120, lines = 14, amp = 26, wavelength = 230, step = 4 } = {}) {
+  let paths = "";
+  for (let i = 0; i < lines; i++) {
+    const phase = (i / lines) * Math.PI * 2;
+    let d = "";
+    for (let x = 0; x <= width; x += step) {
+      const swell = 0.5 + 0.5 * Math.sin((x / width) * Math.PI * 3 + i * 0.12);
+      const y = height / 2 + amp * swell * Math.sin((x / wavelength) * Math.PI * 2 + phase);
+      d += `${x ? "L" : "M"}${x} ${y.toFixed(1)}`;
+    }
+    paths += `<path d="${d}" vector-effect="non-scaling-stroke"/>`;
+  }
+  return `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="0.7">${paths}</g></svg>`;
+}
+
+// A woven mesh of braided waves, like the background print on a banknote.
+export function meshField({ width = 640, height = 320, rows = 11, amp = 8, wavelength = 52 } = {}) {
+  const gap = height / rows;
+  let d = "";
+  for (let r = 0; r <= rows; r++) {
+    for (let j = 0; j < 3; j++) {
+      const phase = (j / 3) * Math.PI * 2 + r * 0.8;
+      for (let x = 0; x <= width; x += 4) {
+        const y = r * gap + amp * Math.sin((x / wavelength) * Math.PI * 2 + phase);
+        d += `${x ? "L" : "M"}${x} ${y.toFixed(1)}`;
+      }
+    }
+  }
+  return `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><path d="${d}" fill="none" stroke="currentColor" stroke-width="0.6"/></svg>`;
+}
+
+// ---------- a tester's report ----------
+
+// `actions` is HTML for the bottom of the slip (buttons, or a paid line).
+export function reportHTML(report, test, { tag = "Report", actions = "", id } = {}) {
+  const flags = (report.flags || []).map((f) => `<li>${esc(f)}</li>`).join("");
+  const qa = test.tasks
+    .map(
+      (task, i) => `
+      <div class="qa">
+        <div class="q">Task ${i + 1}: ${esc(task)}</div>
+        <div class="a">${esc(report.answers[i])}</div>
+      </div>`,
+    )
+    .join("");
+  return `
+    <article class="slip" ${id ? `id="${esc(id)}"` : ""}>
+      <div class="slip-top">
+        <span class="tag">${esc(tag)}</span>
+        <span class="small muted">${report.submittedAt ? esc(ago(report.submittedAt)) : ""}</span>
+      </div>
+      <h3>${esc(report.tester)} tested ${esc(test.appName)}</h3>
+      <div class="meta">
+        <span>Took ${esc(duration(report.secondsSpent))}</span>
+        <span>${esc(report.device || "unknown device")}</span>
+        <span>${esc(ckb(test.reward))} CKB reward</span>
+      </div>
+      ${flags ? `<ul class="flags" aria-label="Things to check">${flags}</ul>` : ""}
+      ${qa}
+      <div class="confused">
+        <div class="q">The one thing that confused or broke</div>
+        <div class="a">“${esc(report.confusion)}”</div>
+      </div>
+      <div class="slip-actions">${actions}</div>
+      <div class="slip-receipt" aria-live="polite"></div>
+    </article>`;
+}
+
+// ---------- the payout note ----------
+
+const MICRO = "TWO CENTS · PAID OVER FIBER NETWORK · CKB PUDGE TESTNET · NO CASH VALUE · ";
+
+export function noteHTML(payout, channel, { animate = true, link = true } = {}) {
+  const what = payout.isDemo
+    ? "for the sample report (a demo payout)"
+    : payout.test
+      ? `for a report on ${esc(payout.test.appName)}`
+      : "";
+  const left = channel ? `${ckb(channel.payerBalance, 0)} CKB` : "unknown";
+  return `
+    <article class="note${animate ? " printing" : ""}" aria-label="Payout receipt">
+      <div class="note-inner">
+        <div class="note-mesh">${meshField()}</div>
+        <div class="note-micro" aria-hidden="true">${MICRO.repeat(6)}</div>
+        <div class="note-head"><span>Two Cents payout note</span><span>${payout.isDemo ? "Demo" : "Pudge testnet"}</span></div>
+        <div class="note-amount"><b>${esc(ckb(payout.amount))}</b><span>CKB</span></div>
+        <p class="note-to">Paid to <strong>${esc(payout.tester)}</strong> ${what}.</p>
+        <dl class="note-facts">
+          <div><dt>Settled in</dt><dd>${esc(payout.settleMs)} ms</dd></div>
+          <div><dt>Network fee</dt><dd>${esc(ckb(payout.fee, 8))} CKB</dd></div>
+          <div><dt>Left in channel</dt><dd>${esc(left)}</dd></div>
+        </dl>
+        <p class="note-serial"><span>Payment hash</span>${esc(payout.paymentHash)}</p>
+        <div class="stamp${animate ? " thump" : ""}" aria-hidden="true">Paid</div>
+        <div class="note-micro bottom" aria-hidden="true">${MICRO.repeat(6)}</div>
+      </div>
+    </article>
+    ${link ? `<p class="note-link small"><a href="/p/${esc(payout.id)}">Open this receipt</a> · it has its own link you can share.</p>` : ""}`;
+}

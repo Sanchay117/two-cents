@@ -1,0 +1,338 @@
+// One test, seen two ways:
+// - by the person who posted it: incoming reports, with "approve and pay";
+// - by anyone else: open the app, do the tasks, send a report, get paid.
+import { $, $$, ago, api, ckb, deviceLabel, esc, fillMe, initChrome, noteHTML, reportHTML } from "/js/lib.js";
+
+initChrome();
+
+const id = location.pathname.split("/").pop();
+let state;
+
+async function load() {
+  try {
+    state = await api(`tests/${id}`);
+  } catch (err) {
+    $("#page").innerHTML = `
+      <section class="page-head"><div class="wrap">
+        <h1>Can't open this test</h1>
+        <p class="error">${esc(err.message)}</p>
+        <p><a href="/tests">See the tests that are open</a></p>
+      </div></section>`;
+    return;
+  }
+  document.title = `${state.test.appName} · Two Cents`;
+  if (state.isOwner) renderOwner();
+  else renderTester();
+}
+
+function head(eyebrow) {
+  const t = state.test;
+  return `
+    <section class="page-head"><div class="wrap">
+      <p class="eyebrow">${eyebrow}</p>
+      <h1>${esc(t.appName)}</h1>
+      <p class="lede">${esc(t.pitch)}</p>
+      <p class="small"><a href="${esc(t.appUrl)}" target="_blank" rel="noopener">${esc(t.appUrl)}</a></p>
+    </div></section>`;
+}
+
+// ---------- the founder's view ----------
+
+function renderOwner() {
+  const t = state.test;
+  const link = `${location.origin}/t/${t.id}`;
+  const posted = new URLSearchParams(location.search).has("posted");
+  $("#page").innerHTML = `
+    ${head(`Your test · posted ${esc(ago(t.createdAt))}`)}
+    <section class="tight"><div class="wrap two-col">
+      <div class="stack" id="reports"></div>
+      <aside class="stack">
+        ${posted ? `<p class="notice good">Posted. Send this link to people who have never seen your app.</p>` : ""}
+        <div class="card stack">
+          <p class="eyebrow">Link for testers</p>
+          <div class="share">
+            <input readonly value="${esc(link)}" aria-label="Link for testers">
+            <button class="btn ghost" type="button" id="copy">Copy</button>
+          </div>
+        </div>
+        <div class="card stack">
+          <p class="eyebrow">This test</p>
+          <div class="cost">
+            <div class="cost-row"><span>Pay per tester</span><b>${ckb(t.reward)} CKB</b></div>
+            <div class="cost-row"><span>Reports in</span><b id="count"></b></div>
+            <div class="cost-row"><span>Paid so far</span><b id="paid-total"></b></div>
+          </div>
+        </div>
+        <div class="card stack">
+          <p class="eyebrow">The tasks</p>
+          <ol class="tasks-list">${t.tasks.map((task) => `<li>${esc(task)}</li>`).join("")}</ol>
+        </div>
+      </aside>
+    </div></section>`;
+
+  $("#copy").addEventListener("click", async () => {
+    await navigator.clipboard?.writeText(link).catch(() => {});
+    $("#copy").textContent = "Copied";
+    setTimeout(() => ($("#copy").textContent = "Copy"), 1600);
+  });
+
+  $("#reports").addEventListener("click", onReportClick);
+  renderReports();
+  setInterval(checkForReports, 8000);
+}
+
+function ownerActions(r) {
+  const t = state.test;
+  if (r.status === "waiting") {
+    return `
+      <button class="btn copper" type="button" data-approve="${esc(r.id)}">Approve and pay ${ckb(t.reward)} CKB</button>
+      <button class="btn ghost" type="button" data-decline="${esc(r.id)}">Decline</button>
+      <p class="pay-status"></p>`;
+  }
+  if (r.status === "paid" && r.payout) {
+    return `<p class="paid-line ok">Paid ${ckb(r.payout.amount)} CKB in ${esc(r.payout.settleMs)} ms · <a href="/p/${esc(r.payout.id)}">receipt</a></p>`;
+  }
+  return `<p class="paid-line muted">Declined, so the tester wasn't paid.</p>`;
+}
+
+function slipFor(r) {
+  return reportHTML(r, state.test, { id: `r-${r.id}`, actions: ownerActions(r) });
+}
+
+function renderReports() {
+  const box = $("#reports");
+  box.innerHTML = state.reports.length
+    ? state.reports.map(slipFor).join("")
+    : `<div class="empty" id="no-reports">No reports yet. They show up here as testers send them; this page checks every few seconds.</div>`;
+  renderTotals();
+}
+
+function renderTotals() {
+  const t = state.test;
+  const paid = state.reports.filter((r) => r.status === "paid" && r.payout);
+  $("#count").textContent = `${state.reports.length} of ${t.slots}`;
+  $("#paid-total").textContent = `${ckb(paid.reduce((sum, r) => sum + r.payout.amount, 0))} CKB`;
+}
+
+// New reports are added at the top; slips already on the page stay as they
+// are, so a receipt that was just printed doesn't disappear.
+async function checkForReports() {
+  if (document.hidden) return;
+  const fresh = await api(`tests/${id}`).catch(() => null);
+  if (!fresh?.reports) return;
+  const known = new Set(state.reports.map((r) => r.id));
+  const added = fresh.reports.filter((r) => !known.has(r.id));
+  if (!added.length) return;
+  $("#no-reports")?.remove();
+  state.reports = [...added, ...state.reports];
+  $("#reports").insertAdjacentHTML("afterbegin", added.map(slipFor).join(""));
+  renderTotals();
+}
+
+async function onReportClick(event) {
+  const approve = event.target.closest("[data-approve]");
+  const decline = event.target.closest("[data-decline]");
+  if (!approve && !decline) return;
+  const reportId = (approve || decline).dataset.approve || (approve || decline).dataset.decline;
+  const report = state.reports.find((r) => r.id === reportId);
+  const slip = $(`#r-${CSS.escape(reportId)}`);
+  const status = slip.querySelector(".pay-status");
+  const buttons = $$("button", slip);
+
+  if (decline && !confirm("Decline this report? The tester won't be paid.")) return;
+
+  buttons.forEach((b) => (b.disabled = true));
+  if (approve) approve.textContent = "Paying over Fiber…";
+  status.textContent = "";
+  try {
+    if (approve) {
+      const { payout, channel } = await api(`reports/${reportId}/approve`, {});
+      report.status = "paid";
+      report.payout = { id: payout.id, amount: payout.amount, settleMs: payout.settleMs, paymentHash: payout.paymentHash };
+      slip.querySelector(".slip-receipt").innerHTML = noteHTML(payout, channel);
+    } else {
+      await api(`reports/${reportId}/decline`, {});
+      report.status = "declined";
+    }
+    slip.querySelector(".slip-actions").innerHTML = ownerActions(report);
+    renderTotals();
+  } catch (err) {
+    status.innerHTML = `<span class="error">${esc(err.message)}</span>`;
+    buttons.forEach((b) => (b.disabled = false));
+    if (approve) approve.textContent = `Approve and pay ${ckb(state.test.reward)} CKB`;
+  }
+}
+
+// ---------- the tester's view ----------
+
+const draftKey = `two-cents-draft-${id}`;
+
+function renderTester() {
+  const t = state.test;
+  $("#page").innerHTML = `
+    ${head(t.isSample ? "Sample test" : "Take this test")}
+    <section class="tight"><div class="wrap two-col">
+      <div class="stack" id="main"></div>
+      <aside class="stack">
+        <div class="card hatched stack">
+          <div class="big-number">${ckb(t.reward)} <span class="small">CKB</span></div>
+          <p class="small muted">paid to you over Fiber when ${esc(t.owner)} approves your report</p>
+          <div class="cost">
+            <div class="cost-row"><span>Spots left</span><b>${t.slotsLeft} of ${t.slots}</b></div>
+            <div class="cost-row"><span>Testing as</span><b data-me>you</b></div>
+          </div>
+        </div>
+      </aside>
+    </div></section>`;
+  fillMe($("#page"));
+  renderTesterMain();
+}
+
+function renderTesterMain() {
+  const t = state.test;
+  const main = $("#main");
+  const tasks = `<ol class="tasks-list">${t.tasks.map((task) => `<li>${esc(task)}</li>`).join("")}</ol>`;
+
+  if (t.isSample) {
+    main.innerHTML = `
+      <div class="notice">This is the sample test from the home page, so it doesn't take reports. You can still <a href="/#sample">approve the sample report</a> to see a real payout, or <a href="/tests">take a real test</a>.</div>
+      <div class="card stack"><p class="eyebrow">The tasks</p>${tasks}</div>`;
+    return;
+  }
+  if (state.myReport) return renderMyReport();
+  if (t.slotsLeft <= 0) {
+    main.innerHTML = `<div class="notice">This test is full. <a href="/tests">Pick another one</a>.</div>`;
+    return;
+  }
+  if (!state.startedAt) {
+    main.innerHTML = `
+      <div class="card hatched stack">
+        <p class="eyebrow">Step 1 of 2</p>
+        <h3>Open the app and try these</h3>
+        ${tasks}
+        <p class="muted">It opens in a new tab and a timer starts. Go at your own pace, and don't look for help: getting confused is the useful part.</p>
+        <button class="btn" type="button" id="start">Open ${esc(t.appName)} and start</button>
+        <p class="error" id="error" role="alert"></p>
+      </div>
+      <div class="card stack">
+        <p class="eyebrow">Step 2 of 2</p>
+        <h3>Say what happened</h3>
+        <p class="muted">A line or two for each task, plus the one thing that confused or broke.</p>
+      </div>`;
+    $("#start").addEventListener("click", start);
+    return;
+  }
+  renderForm();
+}
+
+async function start() {
+  // Open the tab inside the click, or the browser may block it as a pop-up.
+  window.open(state.test.appUrl, "_blank", "noopener");
+  try {
+    const { startedAt } = await api(`tests/${id}/start`, {});
+    state.startedAt = startedAt;
+    renderForm();
+  } catch (err) {
+    $("#error").textContent = err.message;
+  }
+}
+
+let timerHandle;
+function renderForm() {
+  const t = state.test;
+  const draft = JSON.parse(localStorage.getItem(draftKey) || "{}");
+  $("#main").innerHTML = `
+    <form class="form card" id="report" novalidate>
+      <div class="slip-top">
+        <p class="eyebrow">Step 2 of 2 · say what happened</p>
+        <span class="timer" id="timer" aria-label="Time since you opened the app">0:00</span>
+      </div>
+      <p class="small"><a href="${esc(t.appUrl)}" target="_blank" rel="noopener">Open ${esc(t.appName)} again</a></p>
+      ${t.tasks
+        .map(
+          (task, i) => `
+        <label>Task ${i + 1}: ${esc(task)} <span class="hint">Did it work? What did you try?</span>
+          <textarea name="answer" maxlength="1000" required>${esc(draft.answers?.[i] || "")}</textarea>
+        </label>`,
+        )
+        .join("")}
+      <label>The one thing that confused or broke <span class="hint">What you expected, and what happened instead.</span>
+        <textarea name="confusion" maxlength="1000" required>${esc(draft.confusion || "")}</textarea>
+      </label>
+      <p class="small muted">Sent with your report: how long you took, and your screen (<span class="mono">${esc(deviceLabel())}</span>).</p>
+      <p class="error" id="error" role="alert"></p>
+      <button class="btn" type="submit">Send report</button>
+    </form>`;
+
+  const form = $("#report");
+  form.addEventListener("input", () => {
+    const f = new FormData(form);
+    localStorage.setItem(draftKey, JSON.stringify({ answers: f.getAll("answer"), confusion: f.get("confusion") }));
+  });
+  form.addEventListener("submit", send);
+
+  clearInterval(timerHandle);
+  const tick = () => {
+    const s = Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000));
+    $("#timer").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  };
+  tick();
+  timerHandle = setInterval(tick, 1000);
+}
+
+async function send(event) {
+  event.preventDefault();
+  const form = event.target;
+  const f = new FormData(form);
+  const button = form.querySelector("button[type=submit]");
+  $("#error").textContent = "";
+  button.disabled = true;
+  button.textContent = "Sending…";
+  try {
+    state.myReport = await api(`tests/${id}/report`, {
+      answers: f.getAll("answer"),
+      confusion: f.get("confusion"),
+      device: deviceLabel(),
+    });
+    localStorage.removeItem(draftKey);
+    clearInterval(timerHandle);
+    renderMyReport();
+  } catch (err) {
+    $("#error").textContent = err.message;
+    button.disabled = false;
+    button.textContent = "Send report";
+  }
+}
+
+let pollHandle;
+async function renderMyReport() {
+  const t = state.test;
+  const r = state.myReport;
+  let top;
+  if (r.status === "waiting") {
+    top = `<div class="notice">Sent. ${esc(t.owner)} will read your report, and you're paid ${ckb(t.reward)} CKB the moment they approve it. This page checks for that every few seconds, and <a href="/wallet">your page</a> keeps your balance.</div>`;
+  } else if (r.status === "paid") {
+    top = `<div class="notice good">${esc(t.owner)} approved your report. You were paid over Fiber.</div><div id="my-note"></div>`;
+  } else {
+    top = `<div class="notice">${esc(t.owner)} declined this report, so it wasn't paid.</div>`;
+  }
+  $("#main").innerHTML = `${top}${reportHTML(r, t, { tag: "Your report" })}`;
+
+  if (r.status === "paid" && r.payout) {
+    const { payout, channel } = await api(`payouts/${r.payout.id}`).catch(() => ({}));
+    if (payout) $("#my-note").innerHTML = noteHTML(payout, channel);
+  }
+  clearInterval(pollHandle);
+  if (r.status === "waiting") pollHandle = setInterval(checkMyReport, 6000);
+}
+
+async function checkMyReport() {
+  if (document.hidden) return;
+  const fresh = await api(`tests/${id}`).catch(() => null);
+  if (fresh?.myReport && fresh.myReport.status !== state.myReport.status) {
+    state.myReport = fresh.myReport;
+    renderMyReport();
+  }
+}
+
+load();

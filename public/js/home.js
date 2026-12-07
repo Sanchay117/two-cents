@@ -1,0 +1,95 @@
+// Home page: the sample report with a real "approve and pay" button,
+// live numbers, and the latest payouts.
+import { $, ago, api, ckb, esc, explorerTx, initChrome, noteHTML, reportHTML, short, waveBand } from "/js/lib.js";
+
+initChrome();
+$("[data-hero-band]").innerHTML = waveBand({ lines: 18, amp: 58, height: 170, wavelength: 280 });
+
+let overview;
+
+async function load() {
+  try {
+    overview = await api("overview");
+  } catch (err) {
+    $("#proof").innerHTML = `<span class="dot off"></span> ${esc(err.message)}`;
+    $("#sample-slip").innerHTML = `<div class="slip"><p class="error">${esc(err.message)}</p></div>`;
+    return;
+  }
+  renderProof();
+  renderSample();
+  renderNumbers();
+}
+
+function renderProof() {
+  const { channel, medianMs } = overview;
+  $("#proof").innerHTML = channel
+    ? `<span class="dot"></span> Fiber nodes online${medianMs ? ` · payouts settle in ${medianMs} ms (median)` : ""}`
+    : `<span class="dot off"></span> The Fiber nodes are offline right now, so payouts will fail.`;
+}
+
+function renderSample() {
+  const { test, report, demoAmount } = overview.sample;
+  const actions = `
+    <button class="btn copper" id="pay" type="button">Approve and pay ${ckb(demoAmount)} CKB</button>
+    <p class="pay-status" id="pay-status">This sends a real Fiber payment on CKB testnet. No sign-up.</p>`;
+  // The sample has no real submission time, so none is shown.
+  $("#sample-slip").innerHTML = reportHTML({ ...report, submittedAt: null }, test, { tag: "Sample report", actions });
+  $("#pay").addEventListener("click", pay);
+}
+
+async function pay() {
+  const button = $("#pay");
+  const status = $("#pay-status");
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Paying over Fiber…";
+  status.textContent = "";
+  try {
+    const { payout, before, after } = await api("demo/pay", {});
+    const slot = $("#sample-slip .slip-receipt");
+    slot.innerHTML = noteHTML(payout, after);
+    status.innerHTML = before && after
+      ? `Paid. Two Cents' side of the channel went from ${ckb(before.payerBalance, 0)} to ${ckb(after.payerBalance, 0)} CKB.`
+      : "Paid.";
+    button.textContent = `Pay another ${ckb(payout.amount)} CKB`;
+    slot.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    overview = await api("overview");
+    renderProof();
+    renderNumbers();
+  } catch (err) {
+    status.innerHTML = `<span class="error">${esc(err.message)}</span>`;
+    button.textContent = label;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function renderNumbers() {
+  const o = overview;
+  const set = (key, value) => {
+    $(`[data-stat="${key}"]`).textContent = value;
+  };
+  set("realTests", o.realTests);
+  set("testersPaid", o.testersPaid);
+  set("median", o.medianMs ? `${o.medianMs} ms` : "none yet");
+  set("demo", o.payouts - o.realPayouts);
+
+  const c = o.channel;
+  $("#channel-line").innerHTML = c
+    ? `The payout channel has ${ckb(c.payerBalance, 0)} CKB left to pay out. It was opened on chain in transaction <a class="mono" href="${explorerTx(c.fundingTx)}" target="_blank" rel="noopener">${short(c.fundingTx)}</a>.`
+    : "";
+
+  $("#feed").innerHTML =
+    o.recent
+      .map(
+        (p) => `
+      <a href="/p/${esc(p.id)}">
+        <span class="amt">${ckb(p.amount)} CKB</span>
+        <span>${esc(p.tester)} <span class="muted">· ${p.isDemo ? "demo payout" : esc(p.test?.appName || "")}</span></span>
+        <span class="ms">${esc(p.settleMs)} ms · ${esc(ago(p.settledAt))}</span>
+      </a>`,
+      )
+      .join("") || `<p class="empty">No payouts yet. Approve the sample report above to make the first one.</p>`;
+}
+
+load();

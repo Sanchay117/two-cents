@@ -134,21 +134,39 @@ function publicTest(test) {
   };
 }
 
+// Signs that a report was rushed or copied. The founder sees them next to the
+// report and decides; nothing is blocked automatically.
+function reportFlags(r, answers) {
+  const flags = [];
+  if (r.seconds_spent !== null && r.seconds_spent < 60) flags.push("Finished in under a minute");
+  const distinct = new Set(answers.map((a) => a.trim().toLowerCase()));
+  if (distinct.size < answers.length) flags.push("Gave the same answer twice");
+  const copied = db
+    .prepare(`SELECT 1 FROM reports WHERE test_id = ? AND id != ? AND lower(trim(confusion)) = lower(trim(?))`)
+    .get(r.test_id, r.id, r.confusion);
+  if (copied) flags.push("Same note as another report");
+  return flags;
+}
+
 function publicReport(r) {
   const tester = db.prepare(`SELECT handle FROM people WHERE id = ?`).get(r.tester_id);
   const payout = db
     .prepare(`SELECT id, payment_hash, settle_ms, amount FROM payouts WHERE report_id = ? AND status = 'paid'`)
     .get(r.id);
+  const answers = JSON.parse(r.answers);
   return {
     id: r.id,
     tester: tester?.handle,
-    answers: JSON.parse(r.answers),
+    answers,
     confusion: r.confusion,
     secondsSpent: r.seconds_spent,
     device: r.device,
     status: r.status,
     submittedAt: r.submitted_at,
-    payout: payout || null,
+    flags: reportFlags(r, answers),
+    payout: payout
+      ? { id: payout.id, paymentHash: payout.payment_hash, settleMs: payout.settle_ms, amount: payout.amount }
+      : null,
   };
 }
 
@@ -200,6 +218,10 @@ route("GET", /^\/api\/overview$/, async () => {
        FROM payouts WHERE status = 'paid'`,
     )
     .get();
+  const realTests = db.prepare(`SELECT COUNT(*) AS n FROM tests WHERE is_sample = 0`).get().n;
+  const realReports = db
+    .prepare(`SELECT COUNT(*) AS n FROM reports r JOIN tests t ON t.id = r.test_id WHERE t.is_sample = 0`)
+    .get().n;
   const times = db.prepare(`SELECT settle_ms FROM payouts WHERE status = 'paid' ORDER BY settle_ms`).all();
   const median = times.length ? times[Math.floor(times.length / 2)].settle_ms : null;
   const recent = db
@@ -213,6 +235,8 @@ route("GET", /^\/api\/overview$/, async () => {
     channel = null; // nodes offline; the page says so
   }
   return {
+    realTests,
+    realReports,
     payouts: paid.n,
     realPayouts: paid.real || 0,
     testersPaid: paid.testers || 0,
@@ -243,10 +267,11 @@ route("POST", /^\/api\/tests$/, async (req, res, p) => {
   const pitch = text(body.pitch, "The one-line pitch", 5, 200);
   if (!Array.isArray(body.tasks) || body.tasks.length !== 3) throw new HttpError(400, "Write three tasks.");
   const tasks = body.tasks.map((t, i) => text(t, `Task ${i + 1}`, 5, 160));
+  // Small caps while payouts come from Two Cents' own testnet channel.
   const reward = Number(body.reward);
-  if (!(reward >= 1 && reward <= 200)) throw new HttpError(400, "Pay between 1 and 200 CKB per tester.");
+  if (!(reward >= 1 && reward <= 50)) throw new HttpError(400, "Pay between 1 and 50 CKB per tester.");
   const slots = Number(body.slots);
-  if (!(Number.isInteger(slots) && slots >= 1 && slots <= 20)) throw new HttpError(400, "Ask for 1 to 20 testers.");
+  if (!(Number.isInteger(slots) && slots >= 1 && slots <= 10)) throw new HttpError(400, "Ask for 1 to 10 testers.");
   const id = randomUUID().slice(0, 8);
   db.prepare(
     `INSERT INTO tests (id, owner_id, app_name, app_url, pitch, tasks, reward, slots, created_at)
@@ -368,6 +393,14 @@ route("GET", /^\/api\/health$/, async () => {
 
 // ---------- server ----------
 
+// Pages share one header and footer, kept in public/partials/.
+async function servePage(res, file) {
+  const read = (name) => readFile(join(PUBLIC_DIR, name), "utf8");
+  const [page, header, footer] = await Promise.all([read(file), read("partials/header.html"), read("partials/footer.html")]);
+  res.writeHead(200, { "content-type": MIME[".html"], "cache-control": "no-cache" });
+  res.end(page.replace("<!-- header -->", header).replace("<!-- footer -->", footer));
+}
+
 async function serveFile(res, file) {
   const path = normalize(join(PUBLIC_DIR, file));
   if (!path.startsWith(PUBLIC_DIR)) throw new HttpError(404, "Not found");
@@ -396,7 +429,7 @@ const server = createServer(async (req, res) => {
     const page = PAGES.find(([re]) => re.test(url.pathname));
     if (page) {
       me(req, res); // give every visitor an id on their first page view
-      return await serveFile(res, page[1]);
+      return await servePage(res, page[1]);
     }
     return await serveFile(res, url.pathname.slice(1));
   } catch (err) {
