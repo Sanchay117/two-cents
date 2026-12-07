@@ -10,7 +10,7 @@ Pay strangers a few cents to try your app cold, settled over [Fiber Network](htt
 2. A tester opens the link with no walkthrough, does the tasks, and writes the one thing that confused or broke. Two Cents times them from the moment they open the app and records their screen size.
 3. The founder reads the report and approves it. The tester is paid over a Fiber payment channel, and both sides get a receipt with the payment hash, the fee and how long it took to settle.
 
-The home page has a labelled sample report. Approving it makes a real Fiber payment, so anyone can see a payout without posting a test. Those payouts are counted as demo payouts, apart from real ones.
+The home page has a labelled sample report. Approving it makes a real Fiber payment, so anyone can see a payout without posting a test. `/t/sample` shows the founder's side of a made-up app with four sample reports, and `/tests` has three sample tests on real public apps that pay as soon as a report is sent. All of these are counted as demo payouts, apart from real ones.
 
 ## What's real, and what isn't yet
 
@@ -24,8 +24,9 @@ Not yet:
 - Real money. Payouts are testnet CKB, which has no cash value.
 - Founders paying in. On testnet every payout comes from Two Cents' own channel.
 - Withdrawals. Testers' earnings sit in the wallet node, with each person's share kept in the database, so for now Two Cents holds them.
-- Stablecoins (RUSD) and Fiber's Hosted LSP, which would let testers keep their own keys on their phone.
-- Accounts. A visitor is a random name in a cookie. Abuse limits are light: reports that took under a minute or repeat themselves are flagged for the founder, a test pays at most 50 CKB to at most 10 testers, and demo payouts are rate limited per IP.
+- Stablecoin payouts. Paying in RUSD is built and checked against our nodes, but our RUSD channel isn't funded yet: the Stable++ faucet's claims fail, and minting RUSD on testnet needs about 110,000 CKB of collateral. See [Paying in RUSD](#paying-in-rusd).
+- Fiber's Hosted LSP, which would let testers keep their own keys on their phone.
+- Accounts. A visitor is a random name in a cookie. Abuse limits are light: reports that took under a minute, repeat themselves or copy another report are flagged for the founder, a tester gets at most 50 CKB (or 5 RUSD) per test, a test takes at most 10 testers, and demo payouts are rate limited per IP.
 
 ## Run it locally
 
@@ -73,6 +74,25 @@ Open <http://127.0.0.1:4317>. `npm run fiber:status` shows each node's balance, 
 
 `.fiber/` holds the nodes' private keys. It is in `.gitignore`; never commit it.
 
+## Paying in RUSD
+
+RUSD is a dollar stablecoin on CKB, and a Fiber channel can hold it, so testers can be paid in dollars instead of CKB.
+
+1. Get RUSD into the payer node's address. `npm run fiber:status` shows how much each node holds.
+2. Open a RUSD channel next to the CKB one. It needs at least 10 RUSD, the smallest RUSD channel the wallet node accepts (`auto_accept_amount` in its config).
+
+```bash
+npm run fiber:channel -- --rusd 20
+```
+
+3. Start the app with payouts in RUSD.
+
+```bash
+PAYOUT_ASSET=RUSD npm start
+```
+
+Amounts on the site then show in RUSD, new tests are priced in RUSD (0.10 to 5.00 per tester), and the payer pays over the RUSD channel. Tests posted before the switch still pay in CKB.
+
 ## How a payout works
 
 ```
@@ -84,7 +104,7 @@ browser --HTTP--> server (node:http, SQLite)
          \______ CKB testnet: the channel was opened once, on chain ______/
 ```
 
-1. The wallet node creates an invoice for the reward (`new_invoice`).
+1. The wallet node creates an invoice for the reward (`new_invoice`). A RUSD invoice carries RUSD's type script, so it can only be paid over the RUSD channel.
 2. The payer node pays it (`send_payment`).
 3. The server polls `get_payment` until the status is `Success`, then stores the payment hash, fee and settle time.
 
@@ -98,8 +118,8 @@ Payouts run one at a time, so two clicks can never race each other.
 | `server/fiber.js` | A small Fiber JSON-RPC client |
 | `server/payouts.js` | The payout flow above |
 | `server/db.js` | SQLite tables |
-| `server/seed.js` | The labelled sample report |
+| `server/seed.js` | The labelled samples: the home page report, the sample founder page and the sample tests |
 | `public/` | Pages, CSS and browser JS. No framework, no build step. |
 | `scripts/` | Download, set up, start and fund the Fiber nodes |
 
-Settings, all optional: `PORT` (4317), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.
+Settings, all optional: `PORT` (4317), `PAYOUT_ASSET` (`CKB`, or `RUSD` once the RUSD channel is open), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.
