@@ -90,10 +90,64 @@ export function fillMe(root = document) {
     .catch(() => {});
 }
 
-// Puts the visitor's name in the header, and draws the footer band.
+// Puts the visitor's name in the header, draws the footer band, and sets up
+// the scroll animations.
 export function initChrome() {
   fillMe();
   for (const el of $$("[data-band]")) el.innerHTML = waveBand({ lines: 16, amp: 34, height: 120 });
+  reveal();
+}
+
+// ---------- motion ----------
+
+// Visitors whose system asks for less motion get none.
+export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// Parts of a page come in as they scroll into view. Anything already on
+// screen when the page loads is left alone, so nothing visible blinks out.
+//   data-reveal="rise"     the element fades up
+//   data-reveal="stagger"  its children fade up one after another
+//   data-reveal="wipe"     it is uncovered left to right, like a print being pulled
+let watcher;
+export function reveal(root = document) {
+  if (calm() || !("IntersectionObserver" in window)) return;
+  watcher ??= new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        watcher.unobserve(target);
+        [...target.children].forEach((child, i) => child.style.setProperty("--i", Math.min(i, 8)));
+        target.classList.replace("waiting", "shown");
+        target.dispatchEvent(new Event("revealed"));
+        // After the entrance, children added later (a refreshed list) just appear.
+        setTimeout(() => (target.dataset.reveal = "done"), 1600);
+      }
+    },
+    { rootMargin: "0px 0px -8% 0px" },
+  );
+  for (const el of $$("[data-reveal]", root)) {
+    if (el.matches(".waiting, .shown")) continue;
+    if (el.getBoundingClientRect().top < innerHeight * 0.92) continue;
+    el.classList.add("waiting");
+    watcher.observe(el);
+  }
+}
+
+// Counts a number on the page from what it shows now up to `to`.
+export function countTo(el, to, { suffix = "", ms = 900 } = {}) {
+  const from = Number(el.dataset.value || 0);
+  el.dataset.value = to;
+  const show = (n) => (el.textContent = `${Math.round(n).toLocaleString("en-US")}${suffix}`);
+  const run = (el.countRun = (el.countRun || 0) + 1);
+  if (calm() || from === to) return show(to);
+  const start = performance.now();
+  const step = (now) => {
+    if (el.countRun !== run) return; // a newer count took over
+    const t = Math.min(1, (now - start) / ms);
+    show(from + (to - from) * (1 - (1 - t) ** 3));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 // ---------- engraved patterns ----------

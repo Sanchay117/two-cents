@@ -1,6 +1,6 @@
 // Home page: the sample report with a real "approve and pay" button,
 // live numbers, and the latest payouts.
-import { $, ago, api, ckb, esc, explorerTx, initChrome, noteHTML, reportHTML, short, waveBand } from "/js/lib.js";
+import { $, ago, api, ckb, countTo, esc, explorerTx, initChrome, noteHTML, reportHTML, short, waveBand } from "/js/lib.js";
 
 initChrome();
 $("[data-hero-band]").innerHTML = waveBand({ lines: 18, amp: 58, height: 170, wavelength: 280 });
@@ -64,32 +64,47 @@ async function pay() {
   }
 }
 
+// The numbers count up the first time they're on screen.
+let countWhenSeen = null;
+// Payouts already listed, so a new one can slide in.
+const listed = new Set();
+
 function renderNumbers() {
   const o = overview;
-  const set = (key, value) => {
-    $(`[data-stat="${key}"]`).textContent = value;
+  const stat = (key) => $(`[data-stat="${key}"]`);
+  const count = () => {
+    countTo(stat("realTests"), o.realTests);
+    countTo(stat("testersPaid"), o.testersPaid);
+    if (o.medianMs) countTo(stat("median"), o.medianMs, { suffix: " ms" });
+    else stat("median").textContent = "none yet";
+    countTo(stat("demo"), o.payouts - o.realPayouts);
   };
-  set("realTests", o.realTests);
-  set("testersPaid", o.testersPaid);
-  set("median", o.medianMs ? `${o.medianMs} ms` : "none yet");
-  set("demo", o.payouts - o.realPayouts);
+  const stats = $(".stats");
+  if (stats.classList.contains("waiting")) {
+    if (!countWhenSeen) stats.addEventListener("revealed", () => countWhenSeen(), { once: true });
+    countWhenSeen = count;
+  } else {
+    count();
+  }
 
   const c = o.channel;
   $("#channel-line").innerHTML = c
     ? `The payout channel has ${ckb(c.payerBalance, 0)} CKB left to pay out. It was opened on chain in transaction <a class="mono" href="${explorerTx(c.fundingTx)}" target="_blank" rel="noopener">${short(c.fundingTx)}</a>.`
     : "";
 
+  const isNew = (p) => listed.size > 0 && !listed.has(p.id);
   $("#feed").innerHTML =
     o.recent
       .map(
         (p) => `
-      <a href="/p/${esc(p.id)}">
+      <a href="/p/${esc(p.id)}"${isNew(p) ? ' class="fresh"' : ""}>
         <span class="amt">${ckb(p.amount)} CKB</span>
         <span>${esc(p.tester)} <span class="muted">· ${p.isDemo ? "demo payout" : esc(p.test?.appName || "")}</span></span>
         <span class="ms">${esc(p.settleMs)} ms · ${esc(ago(p.settledAt))}</span>
       </a>`,
       )
       .join("") || `<p class="empty">No payouts yet. Approve the sample report above to make the first one.</p>`;
+  for (const p of o.recent) listed.add(p.id);
 }
 
 load();

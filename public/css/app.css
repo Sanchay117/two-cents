@@ -17,6 +17,7 @@
   --sans: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
   --wrap: 1180px;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 * { box-sizing: border-box; }
@@ -313,6 +314,57 @@ details pre { white-space: pre-wrap; word-break: break-all; font: 500 0.75rem/1.
 .site-foot p { margin: 0; color: var(--muted); font-size: 0.88rem; max-width: 34rem; }
 .engraving-band { height: 120px; margin-top: 40px; border-top: 1px solid var(--ink-line); overflow: hidden; color: var(--ink); opacity: 0.4; }
 .engraving-band svg { width: 100%; height: 100%; }
+
+/* ---------- motion ---------- */
+/* Never animate .slip, .card.hatched or .btn themselves with transform or
+   opacity: that makes them a stacking context and their hatched shadow
+   (z-index -1) is drawn on top of them. Animate a plain wrapper instead. */
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes arrive { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: none; } }
+@keyframes fresh {
+  from { opacity: 0; transform: translateY(-8px); background: var(--copper-faint); }
+  35% { opacity: 1; transform: none; background: var(--copper-faint); }
+  to { background: transparent; }
+}
+@keyframes drift { from { transform: translateX(-2.5%); } to { transform: translateX(2.5%); } }
+@keyframes pulse { from { box-shadow: 0 0 0 0 rgba(47, 138, 75, 0.45); } to { box-shadow: 0 0 0 10px rgba(47, 138, 75, 0); } }
+@keyframes busy { to { background-position: 16px 0; } }
+
+/* The hero and the title of every inner page come in on load. */
+.hero .wrap > div:first-child > *, #sample, .page-head .wrap > * { animation: rise 0.8s var(--ease-out) both; }
+.hero .wrap > div:first-child > :nth-child(2), .page-head .wrap > :nth-child(2) { animation-delay: 0.08s; }
+.hero .wrap > div:first-child > :nth-child(3), .page-head .wrap > :nth-child(3) { animation-delay: 0.16s; }
+.hero .wrap > div:first-child > :nth-child(4), .page-head .wrap > :nth-child(4) { animation-delay: 0.24s; }
+.hero .wrap > div:first-child > :nth-child(5) { animation-delay: 0.32s; }
+.hero .wrap > div:first-child > :nth-child(6) { animation-delay: 0.4s; }
+#sample { animation-delay: 0.3s; }
+
+/* Scrolled into view: see reveal() in lib.js. */
+[data-reveal="rise"].waiting, [data-reveal="stagger"].waiting > * { opacity: 0; }
+[data-reveal="wipe"].waiting { clip-path: inset(0 100% 0 0); }
+[data-reveal="rise"].shown, [data-reveal="stagger"].shown > * {
+  animation: rise 0.7s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 90ms);
+}
+[data-reveal="wipe"].shown { animation: wipe 1.3s cubic-bezier(0.65, 0, 0.25, 1) both; }
+
+/* Lists: test cards fade up one by one, a new report slides in on the
+   founder's page, and a new payout slides into the home page feed. */
+.grid-tests > .cell { display: grid; animation: rise 0.6s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 70ms); }
+.arrive { animation: arrive 0.6s var(--ease-out) both; }
+.feed a.fresh { animation: fresh 2.4s var(--ease-out) both; }
+
+/* Small signs of life: the "nodes online" dot pulses, the engraved wave bands
+   sway, and a button shows moving hatching while its payment goes through. */
+.dot:not(.off) { animation: pulse 2.2s ease-out infinite; }
+.hero-band svg, .engraving-band svg {
+  width: 106%; max-width: none; margin-left: -3%;
+  animation: drift 18s ease-in-out infinite alternate;
+}
+.btn[disabled] {
+  background-image: repeating-linear-gradient(135deg, rgba(243, 238, 227, 0.24) 0 5.66px, transparent 5.66px 11.31px);
+  background-size: 16px 16px; animation: busy 0.6s linear infinite;
+}
 
 /* ---------- small screens ---------- */
 @media (max-width: 900px) {

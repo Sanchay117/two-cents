@@ -125,7 +125,9 @@ async function checkForReports() {
   if (!added.length) return;
   $("#no-reports")?.remove();
   state.reports = [...added, ...state.reports];
-  $("#reports").insertAdjacentHTML("afterbegin", added.map(slipFor).join(""));
+  // The wrapper slides the new slip in (moving the slip itself would draw its
+  // hatched shadow on top of it).
+  $("#reports").insertAdjacentHTML("afterbegin", added.map((r) => `<div class="arrive">${slipFor(r)}</div>`).join(""));
   renderTotals();
 }
 
