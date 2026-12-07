@@ -109,7 +109,7 @@ browser --HTTP--> server (node:http, SQLite)
 2. The payer node pays it (`send_payment`).
 3. The server polls `get_payment` until the status is `Success`, then stores the payment hash, fee and settle time.
 
-Payouts run one at a time, so two clicks can never race each other.
+Payouts run one at a time, and a report is paid once: a second approval (another tab, a double click) is refused, and the database allows one pending or paid payout per report. A payment still in flight after 30 seconds stays pending until Fiber reports how it ended, instead of being marked failed.
 
 ## Code
 
@@ -123,4 +123,4 @@ Payouts run one at a time, so two clicks can never race each other.
 | `public/` | Pages, CSS and browser JS. No framework, no build step. |
 | `scripts/` | Download, set up, start and fund the Fiber nodes |
 
-Settings, all optional: `PORT` (4317), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.
+Settings, all optional: `PORT` (4317), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `TRUST_PROXY` (`1` only behind your own reverse proxy, so the demo rate limit sees visitors' real addresses), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.

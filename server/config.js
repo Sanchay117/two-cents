@@ -97,3 +97,8 @@ export const assetKey = (name) => Object.keys(ASSETS).find((k) => k.toLowerCase(
 export const PAYOUT_ASSET = assetKey(process.env.PAYOUT_ASSET) ?? "CKB";
 
 export const PORT = Number(process.env.PORT || 4317);
+
+// Set TRUST_PROXY=1 only behind your own reverse proxy (Caddy, nginx). The demo
+// rate limit then reads the visitor's address from the last X-Forwarded-For
+// entry, the one the proxy added.
+export const TRUST_PROXY = process.env.TRUST_PROXY === "1";

@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { randomUUID, randomInt } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-import { ASSETS, PAYOUT_ASSET, PORT, ROOT_DIR } from "./config.js";
+import { ASSETS, PAYOUT_ASSET, PORT, ROOT_DIR, TRUST_PROXY } from "./config.js";
 import { db, now } from "./db.js";
 import { channelState, getPayout, payTester, payer, wallet } from "./payouts.js";
 import { DEMO_AMOUNT, SAMPLE, isFounderSample, seedSample } from "./seed.js";
@@ -201,13 +201,25 @@ function publicPayout(p) {
   };
 }
 
-const clientIp = (req) => req.headers["x-forwarded-for"]?.split(",")[0].trim() || req.socket.remoteAddress;
+// The visitor's address, for the demo rate limit. Anyone can send an
+// X-Forwarded-For header, so it's only read behind our own proxy
+// (TRUST_PROXY=1), and then only its last entry, which the proxy added.
+function clientIp(req) {
+  if (TRUST_PROXY) {
+    const hops = String(req.headers["x-forwarded-for"] || "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (hops.length) return hops.at(-1);
+  }
+  return req.socket.remoteAddress;
+}
 
 // Demo payouts (the sample report, and reports on sample tests) are rate
 // limited so one visitor can't drain the channel.
 const demoHits = new Map();
 function allowDemo(ip) {
   const t = now();
+  if (demoHits.size > 5_000) {
+    for (const [key, list] of demoHits) if (t - list.at(-1) > 3_600_000) demoHits.delete(key);
+  }
   const hits = (demoHits.get(ip) || []).filter((h) => t - h < 3_600_000);
   if (hits.length && t - hits[hits.length - 1] < 3_000) return false;
   if (hits.length >= 30) return false;
@@ -383,7 +395,14 @@ route("POST", /^\/api\/reports\/([\w-]+)\/(approve|decline)$/, async (req, res, 
   if (test.owner_id !== p.id) throw new HttpError(403, "Only the person who posted this test can do that.");
   if (report.status !== "waiting") throw new HttpError(400, `This report is already ${report.status}.`);
   if (action === "decline") {
-    db.prepare(`UPDATE reports SET status = 'declined' WHERE id = ?`).run(id);
+    // Refused once a payment for it has started, so approve and decline can't both win.
+    const done = db
+      .prepare(
+        `UPDATE reports SET status = 'declined' WHERE id = ? AND status = 'waiting'
+         AND NOT EXISTS (SELECT 1 FROM payouts WHERE report_id = ? AND status != 'failed')`,
+      )
+      .run(id, id);
+    if (!done.changes) throw new HttpError(409, "This report is already being paid.");
     return { status: "declined" };
   }
   const payout = await payTester({

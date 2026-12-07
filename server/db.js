@@ -79,4 +79,14 @@ for (const table of ["tests", "payouts"]) {
   if (!columns.includes("asset")) db.exec(`ALTER TABLE ${table} ADD COLUMN asset TEXT NOT NULL DEFAULT 'CKB'`);
 }
 
+// At most one pending or paid payout per report, enforced by the database too.
+try {
+  db.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS one_live_payout_per_report ON payouts (report_id)
+     WHERE report_id IS NOT NULL AND status != 'failed'`,
+  );
+} catch (err) {
+  console.warn(`Couldn't add the one-payout-per-report index (a report was paid twice before): ${err.message}`);
+}
+
 export const now = () => Date.now();

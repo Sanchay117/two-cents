@@ -17,9 +17,9 @@ export const wallet = fiberClient(NODES.wallet.rpcUrl);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Payments go out one at a time, so two clicks can never race each other.
+// Payments go out one at a time, through this queue.
 let queue = Promise.resolve();
-function serial(task) {
+export function serial(task) {
   const run = queue.then(task, task);
   queue = run.catch(() => {});
   return run;
@@ -29,7 +29,19 @@ export function payTester({ testerId, reportId = null, amount, asset = "CKB", de
   return serial(() => pay({ testerId, reportId, amount, asset, description, isDemo }));
 }
 
+const refuse = (status, message) => Object.assign(new Error(message), { status });
+
 async function pay({ testerId, reportId, amount, asset, description, isDemo }) {
+  // A report is paid once. Two tabs or a double click can send two approvals at
+  // the same moment; this check and the insert below run inside the queue, with
+  // nothing in between, so the second approval always sees the first.
+  if (reportId) {
+    const report = db.prepare(`SELECT status FROM reports WHERE id = ?`).get(reportId);
+    const live = db.prepare(`SELECT status FROM payouts WHERE report_id = ? AND status != 'failed'`).get(reportId);
+    if (report?.status === "paid" || live?.status === "paid") throw refuse(409, "This report has already been paid.");
+    if (live) throw refuse(409, "This report's payment is still settling.");
+    if (report?.status === "declined") throw refuse(409, "This report was declined.");
+  }
   const id = randomUUID();
   db.prepare(
     `INSERT INTO payouts (id, report_id, tester_id, amount, asset, status, is_demo, created_at)
@@ -46,28 +58,67 @@ async function pay({ testerId, reportId, amount, asset, description, isDemo }) {
       ...(udt && { udt_type_script: udt }),
     });
     const paymentHash = parsed.data.payment_hash;
+    // Saved before sending, so a payment that outlasts this request (or a
+    // restart) can still be looked up.
+    db.prepare(`UPDATE payouts SET invoice = ?, payment_hash = ? WHERE id = ?`).run(invoice, paymentHash, id);
 
     const started = performance.now();
     let payment = await payer.sendPayment({ invoice });
     while (payment.status === "Created" || payment.status === "Inflight") {
-      if (performance.now() - started > 30_000) throw new Error("Payment did not settle within 30 seconds.");
+      if (performance.now() - started > 30_000) {
+        // Slow isn't failed: Fiber may still settle it. It stays pending, and
+        // watch() records the result when Fiber reports one.
+        watch(id);
+        throw refuse(504, "This payment is taking longer than usual. It will show as paid once Fiber confirms it.");
+      }
       await sleep(10);
       payment = await payer.getPayment(paymentHash);
     }
-    const settleMs = Math.max(1, Math.round(performance.now() - started));
     if (payment.status !== "Success") throw new Error(payment.failed_error || `Payment ${payment.status}`);
-
-    db.prepare(
-      `UPDATE payouts SET status = 'paid', invoice = ?, payment_hash = ?, fee = ?, settle_ms = ?, settled_at = ?
-       WHERE id = ?`,
-    ).run(invoice, paymentHash, Number(big(payment.fee)), settleMs, now(), id);
-    if (reportId) db.prepare(`UPDATE reports SET status = 'paid' WHERE id = ?`).run(reportId);
+    settle(id, payment, Math.max(1, Math.round(performance.now() - started)));
     return getPayout(id);
   } catch (err) {
+    if (err.status === 504) throw err;
     // The raw error is kept for us; the visitor gets it in plain words.
     db.prepare(`UPDATE payouts SET status = 'failed', error = ? WHERE id = ?`).run(String(err.message), id);
     throw plainError(err, asset);
   }
+}
+
+function settle(id, payment, settleMs) {
+  db.prepare(`UPDATE payouts SET status = 'paid', fee = ?, settle_ms = ?, settled_at = ? WHERE id = ?`).run(
+    Number(big(payment.fee)),
+    settleMs,
+    now(),
+    id,
+  );
+  const { report_id: reportId } = getPayout(id);
+  if (reportId) db.prepare(`UPDATE reports SET status = 'paid' WHERE id = ?`).run(reportId);
+}
+
+// Checks a pending payment every 5 s until Fiber reports Success or Failed.
+// If Fiber has no record of it 15 minutes on, it never went out.
+function watch(id) {
+  const timer = setInterval(async () => {
+    const p = getPayout(id);
+    if (!p || p.status !== "pending") return clearInterval(timer);
+    const payment = await payer.getPayment(p.payment_hash).catch(() => null);
+    if (payment?.status === "Success") {
+      settle(id, payment, now() - p.created_at);
+    } else if (payment?.status === "Failed" || (!payment && now() - p.created_at > 15 * 60_000)) {
+      const error = payment?.failed_error || (payment ? "Payment Failed" : "Fiber has no record of this payment.");
+      db.prepare(`UPDATE payouts SET status = 'failed', error = ? WHERE id = ?`).run(String(error), id);
+    } else return;
+    clearInterval(timer);
+  }, 5_000);
+  timer.unref();
+}
+
+// After a restart: payments that were sent but never confirmed are watched
+// again, and ones stopped before they reached Fiber are marked failed.
+for (const p of db.prepare(`SELECT id, payment_hash FROM payouts WHERE status = 'pending'`).all()) {
+  if (p.payment_hash) watch(p.id);
+  else db.prepare(`UPDATE payouts SET status = 'failed', error = 'Stopped before the payment was sent.' WHERE id = ?`).run(p.id);
 }
 
 // Fiber says "max outbound liquidity 0 is insufficient" when the payer has no
