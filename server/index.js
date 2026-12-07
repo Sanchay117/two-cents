@@ -233,10 +233,24 @@ function allowDemo(ip) {
 const api = [];
 const route = (method, pattern, handler) => api.push({ method, pattern, handler });
 
-// Every page asks who you are; the answer also says what Two Cents pays in.
+// What a person holds in one currency: everything paid to them.
+function balanceOf(personId, asset) {
+  return db
+    .prepare(`SELECT COALESCE(SUM(amount), 0) AS n FROM payouts WHERE tester_id = ? AND asset = ? AND status = 'paid'`)
+    .get(personId, asset).n;
+}
+
+// Every page asks who you are; the answer also says what Two Cents pays in,
+// and the visitor's balance in it for the header.
 route("GET", /^\/api\/me$/, (req, res, p) => {
   const { min, max, step, suggested } = ASSETS[PAYOUT_ASSET];
-  return { id: p.id, handle: p.handle, asset: PAYOUT_ASSET, reward: { min, max, step, suggested } };
+  return {
+    id: p.id,
+    handle: p.handle,
+    asset: PAYOUT_ASSET,
+    balance: balanceOf(p.id, PAYOUT_ASSET),
+    reward: { min, max, step, suggested },
+  };
 });
 
 route("GET", /^\/api\/overview$/, async () => {

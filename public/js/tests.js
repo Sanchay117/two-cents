@@ -1,4 +1,4 @@
-// The list of tests anyone can take: real ones first, then the samples.
+// The list of tests: real ones with spots left, then the samples, then full ones.
 import { $, ago, api, esc, initChrome, money } from "/js/lib.js";
 
 initChrome();
@@ -25,12 +25,18 @@ function card(t, i) {
 try {
   const tests = await api("tests");
   const real = tests.filter((t) => !t.isSample);
-  // Open tests first, newest first within each group.
-  const sorted = [...real.filter((t) => t.slotsLeft > 0), ...real.filter((t) => t.slotsLeft <= 0)];
-  $("#tests").innerHTML = sorted.length
-    ? sorted.map(card).join("")
-    : `<div class="empty">Nobody has posted a real test yet. <a href="/new">Post the first one</a>, or try one of the sample tests below.</div>`;
+  // Newest first within each group. Full tests go last, below the samples,
+  // so the top of the page is always something you can take.
+  const open = real.filter((t) => t.slotsLeft > 0);
+  const full = real.filter((t) => t.slotsLeft <= 0);
+  $("#tests").innerHTML = open.length
+    ? open.map(card).join("")
+    : `<div class="empty">${full.length ? "Every real test is full right now." : "Nobody has posted a real test yet."} <a href="/new">Post one</a>, or try one of the sample tests below.</div>`;
   $("#samples").innerHTML = tests.filter((t) => t.isSample).map(card).join("");
+  if (full.length) {
+    $("#full").innerHTML = full.map(card).join("");
+    $("#full-section").hidden = false;
+  }
 } catch (err) {
   $("#tests").innerHTML = `<p class="error">${esc(err.message)}</p>`;
 }

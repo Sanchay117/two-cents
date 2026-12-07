@@ -33,7 +33,7 @@ function renderSample() {
   const { test, report, demoAmount } = overview.sample;
   const actions = `
     <button class="btn copper" id="pay" type="button">Approve and pay ${money(demoAmount, overview.asset)}</button>
-    <p class="pay-status" id="pay-status">This sends a real Fiber payment on CKB testnet. No sign-up.</p>
+    <p class="pay-status" id="pay-status">You're the founder here: approving pays the sample tester, ${esc(report.tester)}, with a real Fiber payment on CKB testnet. No sign-up.</p>
     <p class="small"><a href="/t/sample">See the founder's page for this test</a>, with three more reports and the flags that catch rushed ones.</p>`;
   // The sample has no real submission time, so none is shown.
   $("#sample-slip").innerHTML = reportHTML({ ...report, submittedAt: null }, test, { tag: "Sample report", actions });
@@ -75,12 +75,17 @@ const listed = new Set();
 function renderNumbers() {
   const o = overview;
   const stat = (key) => $(`[data-stat="${key}"]`);
+  // The label under a number follows it: "1 app posted", "2 apps posted".
+  const label = (key, n, one, many) => (stat(key).nextElementSibling.textContent = n === 1 ? one : many);
   const count = () => {
     countTo(stat("realTests"), o.realTests);
+    label("realTests", o.realTests, "app posted for testing", "apps posted for testing");
     countTo(stat("testersPaid"), o.testersPaid);
+    label("testersPaid", o.testersPaid, "tester paid for a real report", "testers paid for real reports");
     if (o.medianMs) countTo(stat("median"), o.medianMs, { suffix: " ms" });
     else stat("median").textContent = "none yet";
     countTo(stat("demo"), o.payouts - o.realPayouts);
+    label("demo", o.payouts - o.realPayouts, "demo payout made by visitors", "demo payouts made by visitors");
   };
   const stats = $(".stats");
   if (stats.classList.contains("waiting")) {

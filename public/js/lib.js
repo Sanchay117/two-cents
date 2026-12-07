@@ -90,18 +90,24 @@ export function deviceLabel() {
 
 // ---------- page chrome ----------
 
-// The visitor's random name ("Stranger HXNR"), fetched once per page.
+// The visitor's random name ("Stranger HXNR") and balance, fetched once per
+// page. refreshMe() fetches it again, after the visitor is paid.
 let mePromise;
 export const me = () => (mePromise ??= api("me"));
+export function refreshMe() {
+  mePromise = null;
+  fillMe();
+}
 
-// Fills every [data-me] element with the visitor's name, and [data-asset] with
-// what Two Cents pays in (CKB, RUSD or cWBTC). Elements marked
-// data-when-asset="RUSD" only show while payouts are in RUSD. Call it again
-// after rendering new markup that contains one.
+// Fills every [data-me] element with the visitor's name, [data-wallet] with
+// their balance, and [data-asset] with what Two Cents pays in (CKB, RUSD or
+// cWBTC). Elements marked data-when-asset="RUSD" only show while payouts are
+// in RUSD. Call it again after rendering new markup that contains one.
 export function fillMe(root = document) {
   me()
     .then((person) => {
       for (const el of $$("[data-me]", root)) el.textContent = person.handle;
+      for (const el of $$("[data-wallet]", root)) el.textContent = money(person.balance, person.asset);
       for (const el of $$("[data-asset]", root)) el.textContent = person.asset;
       for (const el of $$("[data-when-asset]", root)) el.hidden = el.dataset.whenAsset !== person.asset;
     })

@@ -3,11 +3,13 @@
 // - by anyone else: open the app, do the tasks, send a report, get paid.
 // Kopi Ledger's founder page is open to everyone, and its approvals are demo
 // payouts. Sample tests of real apps are approved as soon as a report is sent.
-import { $, $$, ago, api, deviceLabel, esc, fillMe, initChrome, money, noteHTML, num, reportHTML } from "/js/lib.js";
+import { $, $$, ago, api, deviceLabel, esc, fillMe, initChrome, money, noteHTML, num, refreshMe, reportHTML } from "/js/lib.js";
 
 initChrome();
 
 const id = location.pathname.split("/").pop();
+// /t/<id>?preview shows a founder their own test as testers see it.
+const preview = new URLSearchParams(location.search).has("preview");
 let state;
 
 async function load() {
@@ -23,7 +25,7 @@ async function load() {
     return;
   }
   document.title = `${state.test.appName} · Two Cents`;
-  if (state.isOwner || state.isSampleFounder) renderOwner();
+  if ((state.isOwner && !preview) || state.isSampleFounder) renderOwner();
   else renderTester();
 }
 
@@ -56,15 +58,20 @@ function renderOwner() {
             <input readonly value="${esc(link)}" aria-label="Link for testers">
             <button class="btn ghost" type="button" id="copy">Copy</button>
           </div>
+          <p class="small"><a href="/t/${esc(t.id)}?preview">See the page testers get</a></p>
         </div>`;
+  // The notices and the link sit above the reports, and the totals and tasks
+  // in the side column, which a phone shows after the reports.
   $("#page").innerHTML = `
     ${head(sample ? "Sample founder page" : `Your test · posted ${esc(ago(t.createdAt))}`)}
-    <section class="tight"><div class="wrap two-col aside-first">
-      <div class="stack" id="reports"></div>
-      <aside class="stack">
+    <section class="tight"><div class="wrap two-col">
+      <div class="stack">
         ${sample ? `<p class="notice">This is what a founder sees after posting a test. Kopi Ledger is made up and we wrote these four reports, two of them to show the flags. Approving one sends a real ${money(t.reward, t.asset)} Fiber payment from our channel.</p>` : ""}
         ${posted ? `<p class="notice good">Posted. Send this link to people who have never seen your app.</p>` : ""}
         ${sample ? "" : share}
+        <div class="stack" id="reports"></div>
+      </div>
+      <aside class="stack">
         <div class="card stack">
           <p class="eyebrow">This test</p>
           <div class="cost">
@@ -191,9 +198,11 @@ function renderTester() {
   const t = state.test;
   // A sample test has no founder: it pays as soon as the report is sent.
   const auto = t.isSample;
+  const eyebrow = auto ? "Sample test" : state.isOwner ? "Your test, as testers see it" : "Take this test";
+  // The pay is in the eyebrow too, since a phone shows the pay card after the tasks.
   $("#page").innerHTML = `
-    ${head(auto ? "Sample test" : "Take this test")}
-    <section class="tight"><div class="wrap two-col aside-first">
+    ${head(`${eyebrow} · pays ${money(t.reward, t.asset)}`)}
+    <section class="tight"><div class="wrap two-col">
       <div class="stack" id="main"></div>
       <aside class="stack">
         <div class="card hatched stack">
@@ -219,6 +228,23 @@ function renderTesterMain() {
   if (state.myReport) return renderMyReport();
   if (t.slotsLeft <= 0) {
     main.innerHTML = `<div class="notice">This test is full. <a href="/tests">Pick another one</a>.</div>`;
+    return;
+  }
+  if (state.isOwner) {
+    // A founder previewing their own test: the same steps, but the button only explains itself.
+    main.innerHTML = `
+      <p class="notice">This is the page testers get. You can't take your own test. <a href="/t/${esc(t.id)}">Back to your reports</a></p>
+      <div class="card hatched stack">
+        <p class="eyebrow">Step 1 of 2</p>
+        <h3>Open the app and try these</h3>
+        ${tasks}
+        <p class="muted">It opens in a new tab and a timer starts. Go at your own pace, and don't look for help: getting confused is the useful part.</p>
+        <button class="btn" type="button" id="start">Open ${esc(t.appName)} and start</button>
+        <p class="small muted" id="error" role="status"></p>
+      </div>`;
+    $("#start").addEventListener("click", () => {
+      $("#error").textContent = "A tester who presses this gets your app in a new tab, and their timer starts.";
+    });
     return;
   }
   if (!state.startedAt) {
@@ -316,6 +342,7 @@ async function send(event) {
     state.test.slotsLeft = Math.max(0, state.test.slotsLeft - 1);
     const spots = $("#spots");
     if (spots) spots.textContent = `${state.test.slotsLeft} of ${state.test.slots}`;
+    if (state.myReport.status === "paid") refreshMe(); // the header shows the new balance
     renderMyReport();
   } catch (err) {
     $("#error").textContent = err.message;
@@ -357,6 +384,7 @@ async function checkMyReport() {
   const fresh = await api(`tests/${id}`).catch(() => null);
   if (fresh?.myReport && fresh.myReport.status !== state.myReport.status) {
     state.myReport = fresh.myReport;
+    if (state.myReport.status === "paid") refreshMe();
     renderMyReport();
   }
 }
