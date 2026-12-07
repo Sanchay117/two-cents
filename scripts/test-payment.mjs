@@ -27,8 +27,9 @@ while (payment.status === "Created" || payment.status === "Inflight") {
 const ms = Math.round(performance.now() - t0);
 console.log(`status ${payment.status} in ${ms} ms, fee ${ckb(payment.fee)} CKB${payment.failed_error ? `, error ${payment.failed_error}` : ""}`);
 
+// The CKB channel, not a token one (funding_udt_type_script is null for CKB).
 const { channels } = await payer.listChannels({ pubkey: (await wallet.nodeInfo()).pubkey });
-const c = channels.find((x) => x.state.state_name === "ChannelReady");
+const c = channels.find((x) => x.state.state_name === "ChannelReady" && !x.funding_udt_type_script);
 console.log(`channel balances: payer ${ckb(c.local_balance)} CKB, wallet ${ckb(c.remote_balance)} CKB`);
 const status = await wallet.getInvoice(invoice.data.payment_hash);
 console.log(`wallet sees the invoice as ${status.status}; amount ${ckb(big(status.invoice.amount))} CKB`);
