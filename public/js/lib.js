@@ -185,15 +185,22 @@ export function noteHTML(payout, channel, { animate = true, link = true } = {}) 
         <div class="note-mesh">${meshField()}</div>
         <div class="note-micro" aria-hidden="true">${MICRO.repeat(6)}</div>
         <div class="note-head"><span>Two Cents payout note</span><span>${payout.isDemo ? "Demo" : "CKB testnet"}</span></div>
-        <div class="note-amount"><b>${esc(ckb(payout.amount))}</b><span>CKB</span></div>
-        <p class="note-to">Paid to <strong>${esc(payout.tester)}</strong> ${what}.</p>
+        <div class="note-body">
+          <div>
+            <div class="note-amount"><b>${esc(ckb(payout.amount))}</b><span>CKB</span></div>
+            <p class="note-to">Paid to <strong>${esc(payout.tester)}</strong> ${what}.</p>
+          </div>
+          <div class="note-portrait" aria-hidden="true">
+            <img src="/img/hand.webp" alt="" width="321" height="400" decoding="async">
+            <div class="stamp${animate ? " thump" : ""}">Paid</div>
+          </div>
+        </div>
         <dl class="note-facts">
           <div><dt>Settled in</dt><dd>${esc(payout.settleMs)} ms</dd></div>
           <div><dt>Network fee</dt><dd>${esc(ckb(payout.fee, 8))} CKB</dd></div>
           <div><dt>Left in channel</dt><dd>${esc(left)}</dd></div>
         </dl>
         <p class="note-serial"><span>Payment hash</span>${esc(payout.paymentHash)}</p>
-        <div class="stamp${animate ? " thump" : ""}" aria-hidden="true">Paid</div>
         <div class="note-micro bottom" aria-hidden="true">${MICRO.repeat(6)}</div>
       </div>
     </article>

@@ -166,6 +166,18 @@ section { padding: 84px 0; }
 .note-mesh svg { width: 100%; height: 100%; }
 .note-link { margin: 10px 0 0; }
 .note-head { display: flex; justify-content: space-between; gap: 10px; font: 500 0.7rem/1.2 var(--mono); text-transform: uppercase; letter-spacing: 0.1em; }
+.note-body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) clamp(80px, 28%, 150px); gap: 16px; align-items: center; }
+/* The engraved hand is the note's portrait. Like a banknote, it sits in a clear
+   patch of paper: the mesh fades out behind it, and the wrist fades into the paper. */
+.note-portrait { position: relative; z-index: 0; margin-top: 6px; }
+.note-portrait::before {
+  content: ""; position: absolute; inset: -14% -24%; z-index: -1;
+  background: radial-gradient(closest-side, #f6f1e4 58%, rgba(246, 241, 228, 0));
+}
+.note-portrait img {
+  width: 100%; height: auto;
+  -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent 97%); mask-image: linear-gradient(180deg, #000 70%, transparent 97%);
+}
 .note-amount { display: flex; align-items: baseline; gap: 10px; margin: 14px 0 4px; position: relative; }
 .note-amount b { font: 600 clamp(2.6rem, 5vw, 3.4rem)/0.9 var(--display); letter-spacing: -0.02em; }
 .note-amount span { font: italic 500 1.2rem/1 var(--display); }
@@ -176,8 +188,9 @@ section { padding: 84px 0; }
 .note-facts dd { margin: 3px 0 0; font: 600 1.05rem/1.2 var(--display); }
 .note-serial { margin: 14px 0 4px; font: 500 0.72rem/1.4 var(--mono); word-break: break-all; color: var(--ink); position: relative; }
 .note-serial span { display: block; margin-bottom: 3px; font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+/* The PAID stamp lands on the phone's screen in the portrait. */
 .stamp {
-  position: absolute; right: 26px; top: 62px; transform: rotate(-9deg);
+  position: absolute; left: 31%; top: 22%; translate: -50% -50%; rotate: -9deg; white-space: nowrap;
   font: 700 0.95rem/1 var(--mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--copper);
   border: 2.5px solid var(--copper); border-radius: 4px; padding: 6px 9px; opacity: 0.88;
   mix-blend-mode: multiply;
@@ -185,7 +198,7 @@ section { padding: 84px 0; }
 .note.printing { animation: print 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 @keyframes print { from { clip-path: inset(0 0 100% 0); transform: translateY(-8px); } to { clip-path: inset(0 0 0 0); transform: none; } }
 .stamp.thump { animation: thump 0.38s 0.55s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
-@keyframes thump { from { transform: rotate(-9deg) scale(1.8); opacity: 0; } to { transform: rotate(-9deg) scale(1); opacity: 0.88; } }
+@keyframes thump { from { scale: 1.8; opacity: 0; } to { scale: 1; opacity: 0.88; } }
 
 /* ---------- live stats ---------- */
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--ink-line); border-bottom: 1px solid var(--ink-line); }
@@ -310,7 +323,8 @@ details pre { white-space: pre-wrap; word-break: break-all; font: 500 0.75rem/1.
   .note-facts { grid-template-columns: 1fr 1fr; }
   .feed a { grid-template-columns: 80px 1fr; }
   .feed .ms { grid-column: 2; }
-  .stamp { right: 12px; top: 16px; font-size: 0.8rem; }
+  .note-body { gap: 10px; }
+  .stamp { font-size: 0.72rem; padding: 4px 6px; border-width: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
