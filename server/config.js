@@ -33,8 +33,10 @@ export const NODES = {
 export const HUB = {
   name: "CkbaNode-1",
   pubkey: process.env.FIBER_HUB_PUBKEY || "02b6d4e3ab86a2ca2fad6fae0ecb2e1e559e0b911939872a90abdda6d20302be71",
-  // It accepts a CKB channel on its own only from 400 CKB up; Fiber's docs say to put in 499 or more.
-  ckbChannelMin: 499,
+  // It accepts a CKB channel on its own once the opener's side holds 400 CKB.
+  // Fiber's guide says to put in 499, as 99 CKB of each side is held back,
+  // but our channels held back 100, so 499 would leave 399.
+  ckbChannelMin: 500,
 };
 
 // CKB testnet (Pudge) JSON-RPC used for balance checks.

@@ -66,7 +66,7 @@ This opens a 3,000 CKB channel from the payer to the wallet node and waits until
 npm run fiber:hub
 ```
 
-Needed only for withdrawals. This opens a 1,000 CKB public channel from the payer to CkbaNode-1 and sets the payer's forwarding fee on it to 0. CkbaNode-1 accepts a channel of 499 CKB or more and adds about 250 CKB of its own.
+Needed only for withdrawals. This opens a 1,000 CKB public channel from the payer to CkbaNode-1 and sets the payer's forwarding fee on it to 0. CkbaNode-1 accepts a channel of 500 CKB or more and adds about 250 CKB of its own. Fiber's guide says 499, but on our channels 100 CKB of each side was held back, not the guide's 99, so 499 would leave 399, under the 400 the node asks for.
 
 ```bash
 npm run fiber:test-payment

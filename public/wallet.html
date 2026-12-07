@@ -48,7 +48,7 @@
               <summary>How to get an invoice</summary>
               <ol class="how">
                 <li>Run a Fiber node on testnet (<code>fnn</code> v0.11).</li>
-                <li>Open a channel with CkbaNode-1 or CkbaNode-2, the public testnet nodes in <a href="https://github.com/nervosnetwork/fiber/blob/develop/docs/public-nodes.md" target="_blank" rel="noopener">Fiber's guide</a>. Put in 499 CKB or more; the public node adds about 150 CKB on its side, and that is what you can receive.</li>
+                <li>Open a channel with CkbaNode-1 or CkbaNode-2, the public testnet nodes in <a href="https://github.com/nervosnetwork/fiber/blob/develop/docs/public-nodes.md" target="_blank" rel="noopener">Fiber's guide</a>. Put in 500 CKB or more (the guide says 499, but v0.11 holds back 1 CKB more than it shows); the public node adds about 150 CKB on its side, and that is what you can receive.</li>
                 <li>Call <code>new_invoice</code> with currency <code>Fibt</code> and the amount in shannons (1 CKB is 100,000,000), then paste its <code>invoice_address</code> here.</li>
               </ol>
             </details>
