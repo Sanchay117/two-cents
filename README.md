@@ -158,7 +158,7 @@ wallet node ==> payer node ==> CkbaNode-1 ==> ... ==> the tester's node
 3. Fiber plans the route without sending anything (`send_payment` with `dry_run`). The page shows the amount, today's routing fees and the balance left.
 4. The tester confirms, and the wallet node pays the invoice, capping fees at 0.5% of the amount, Fiber's default. Only the fees actually charged come off the balance.
 
-The tester's node needs a channel with room to receive the amount. A channel opened to CkbaNode-1 or CkbaNode-2 gets about 151 CKB of room from the public node. Each withdrawal crosses servers on the public network, so expect a second or more, where payouts between our two nodes settle in milliseconds.
+The tester's node needs a channel with room to receive the amount. A channel opened to CkbaNode-1 or CkbaNode-2 gets about 150 CKB of room from the public node. Each withdrawal crosses servers on the public network, so expect a second or more, where payouts between our two nodes settle in milliseconds.
 
 Demo payouts go to made-up sample testers, so that money is owed to nobody. Every 5 minutes, if the wallet node holds 200 CKB more than it owes real people, it pays the extra back to the payer node over the same channel, so demos can't drain it. The first time this ran it sent 41 CKB back in 20 ms.
 
