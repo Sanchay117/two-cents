@@ -1,0 +1,7 @@
+node_modules/
+# Fiber binaries, node keys and node databases. Never commit these.
+.fiber/
+# App database and uploads
+data/
+.env
+.DS_Store

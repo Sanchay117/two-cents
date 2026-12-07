@@ -1,0 +1,23 @@
+{
+  "name": "two-cents",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pay strangers a few cents over Fiber Network to cold-test your app.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "fiber:get": "sh scripts/get-fnn.sh",
+    "fiber:setup": "node scripts/setup-nodes.mjs",
+    "fiber:start": "node scripts/start-nodes.mjs",
+    "fiber:channel": "node scripts/open-channel.mjs",
+    "fiber:status": "node scripts/status.mjs",
+    "dev": "node --watch server/index.js",
+    "start": "node server/index.js",
+    "fiber:test-payment": "node scripts/test-payment.mjs"
+  },
+  "dependencies": {
+    "@ckb-ccc/core": "^1.24.0"
+  }
+}
