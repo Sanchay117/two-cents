@@ -170,7 +170,7 @@ export function reportHTML(report, test, { tag = "Report", actions = "", id } = 
 
 // ---------- the payout note ----------
 
-const MICRO = "TWO CENTS · PAID OVER FIBER NETWORK · CKB PUDGE TESTNET · NO CASH VALUE · ";
+const MICRO = "TWO CENTS · PAID OVER FIBER NETWORK · CKB TESTNET · NO CASH VALUE · ";
 
 export function noteHTML(payout, channel, { animate = true, link = true } = {}) {
   const what = payout.isDemo
@@ -184,7 +184,7 @@ export function noteHTML(payout, channel, { animate = true, link = true } = {}) 
       <div class="note-inner">
         <div class="note-mesh">${meshField()}</div>
         <div class="note-micro" aria-hidden="true">${MICRO.repeat(6)}</div>
-        <div class="note-head"><span>Two Cents payout note</span><span>${payout.isDemo ? "Demo" : "Pudge testnet"}</span></div>
+        <div class="note-head"><span>Two Cents payout note</span><span>${payout.isDemo ? "Demo" : "CKB testnet"}</span></div>
         <div class="note-amount"><b>${esc(ckb(payout.amount))}</b><span>CKB</span></div>
         <p class="note-to">Paid to <strong>${esc(payout.tester)}</strong> ${what}.</p>
         <dl class="note-facts">

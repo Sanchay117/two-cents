@@ -407,10 +407,8 @@ async function serveFile(res, file) {
   const body = await readFile(path).catch(() => null);
   if (!body) throw new HttpError(404, "Not found");
   const type = MIME[extname(path)] || "application/octet-stream";
-  res.writeHead(200, {
-    "content-type": type,
-    "cache-control": type.startsWith("text/html") ? "no-cache" : "public, max-age=300",
-  });
+  // no-cache: browsers check back each time, so a deploy is never half-cached.
+  res.writeHead(200, { "content-type": type, "cache-control": "no-cache" });
   res.end(body);
 }
 

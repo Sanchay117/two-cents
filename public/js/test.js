@@ -44,7 +44,7 @@ function renderOwner() {
   const posted = new URLSearchParams(location.search).has("posted");
   $("#page").innerHTML = `
     ${head(`Your test · posted ${esc(ago(t.createdAt))}`)}
-    <section class="tight"><div class="wrap two-col">
+    <section class="tight"><div class="wrap two-col aside-first">
       <div class="stack" id="reports"></div>
       <aside class="stack">
         ${posted ? `<p class="notice good">Posted. Send this link to people who have never seen your app.</p>` : ""}
@@ -171,14 +171,14 @@ function renderTester() {
   const t = state.test;
   $("#page").innerHTML = `
     ${head(t.isSample ? "Sample test" : "Take this test")}
-    <section class="tight"><div class="wrap two-col">
+    <section class="tight"><div class="wrap two-col aside-first">
       <div class="stack" id="main"></div>
       <aside class="stack">
         <div class="card hatched stack">
           <div class="big-number">${ckb(t.reward)} <span class="small">CKB</span></div>
           <p class="small muted">paid to you over Fiber when ${esc(t.owner)} approves your report</p>
           <div class="cost">
-            <div class="cost-row"><span>Spots left</span><b>${t.slotsLeft} of ${t.slots}</b></div>
+            <div class="cost-row"><span>Spots left</span><b id="spots">${t.slotsLeft} of ${t.slots}</b></div>
             <div class="cost-row"><span>Testing as</span><b data-me>you</b></div>
           </div>
         </div>
@@ -296,6 +296,8 @@ async function send(event) {
     });
     localStorage.removeItem(draftKey);
     clearInterval(timerHandle);
+    state.test.slotsLeft = Math.max(0, state.test.slotsLeft - 1);
+    $("#spots").textContent = `${state.test.slotsLeft} of ${state.test.slots}`;
     renderMyReport();
   } catch (err) {
     $("#error").textContent = err.message;
@@ -316,7 +318,8 @@ async function renderMyReport() {
   } else {
     top = `<div class="notice">${esc(t.owner)} declined this report, so it wasn't paid.</div>`;
   }
-  $("#main").innerHTML = `${top}${reportHTML(r, t, { tag: "Your report" })}`;
+  // The rushed or copied flags are for the founder, so the tester doesn't see them.
+  $("#main").innerHTML = `${top}${reportHTML({ ...r, flags: [] }, t, { tag: "Your report" })}`;
 
   if (r.status === "paid" && r.payout) {
     const { payout, channel } = await api(`payouts/${r.payout.id}`).catch(() => ({}));

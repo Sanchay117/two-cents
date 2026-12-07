@@ -82,10 +82,10 @@
       <div class="wrap two-col">
         <div class="section-head">
           <p class="eyebrow">Why Fiber</p>
-          <h2>A 2 CKB payout can't exist <em>on chain.</em></h2>
+          <h2>On chain, a 2 CKB payout needs <em>a 61 CKB cell.</em></h2>
         </div>
         <div class="stack">
-          <p>On CKB, every payment creates a new cell, and a cell has to hold enough CKB to pay for its own storage. For a normal address that is 61 CKB, so the smallest payment you can send on chain is 61 CKB.</p>
+          <p>On CKB, a payment creates a new cell, and every cell has to hold enough CKB to pay for its own storage. For a normal address that is 61 CKB (<a href="https://docs.nervos.org/docs/tech-explanation/capacity" target="_blank" rel="noopener">Nervos docs</a>), so you can't send a normal address less than that.</p>
           <p>Fiber gets around this. Two Cents opened one payment channel on chain, once. Every payout after that is a signed update between two Fiber nodes: no new cell, no block to wait for, and no fee on our direct channel.</p>
           <p>That is what makes it sensible to pay someone a few cents for five minutes of their time.</p>
         </div>
