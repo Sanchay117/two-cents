@@ -21,10 +21,12 @@ async function load() {
 }
 
 function renderProof() {
-  const { channel, medianMs } = overview;
-  $("#proof").innerHTML = channel
-    ? `<span class="dot"></span> Fiber nodes online${medianMs ? ` · payouts settle in ${medianMs} ms (median)` : ""}`
-    : `<span class="dot off"></span> The Fiber nodes are offline right now, so payouts will fail.`;
+  const { asset, channel, medianMs, nodesOnline } = overview;
+  $("#proof").innerHTML = !nodesOnline
+    ? `<span class="dot off"></span> The Fiber nodes are offline right now, so payouts will fail.`
+    : channel?.state !== "ChannelReady"
+      ? `<span class="dot off"></span> Fiber nodes online, but the ${esc(asset)} payout channel isn't open yet, so payouts will fail.`
+      : `<span class="dot"></span> Fiber nodes online${medianMs ? ` · payouts settle in ${medianMs} ms (median)` : ""}`;
 }
 
 function renderSample() {

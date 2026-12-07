@@ -30,7 +30,7 @@ function renderCost() {
   const total = r * s;
   $("#cost").innerHTML = `
     <div class="cost-row"><span>Paid to testers<br><span class="small muted">${s} × ${fmt(r)} ${asset}</span></span><b>${fmt(total)} ${asset}</b></div>
-    <div class="cost-row"><span>Fiber network fee<br><span class="small muted">direct channel, measured</span></span><b>0 ${asset}</b></div>
+    <div class="cost-row"><span>Fiber network fee<br><span class="small muted">direct channel, measured</span></span><b>${fmt(0)} ${asset}</b></div>
     <div class="cost-row"><span>Two Cents fee<br><span class="small muted">10% planned on mainnet</span></span><b>none yet</b></div>
     <div class="cost-row"><span>The same payouts with a 42.8% platform fee</span><b>${fmt(total * (1 + PLATFORM_FEE))} ${asset}</b></div>`;
 }
@@ -43,7 +43,7 @@ me()
     Object.assign(input, { min: person.reward.min, max: person.reward.max, step: person.reward.step });
     if (asset === "RUSD") input.value = "1.00";
     $("#reward-unit").textContent = asset;
-    $("#reward-range").textContent = `${person.reward.min} to ${person.reward.max}`;
+    $("#reward-range").textContent = `${fmt(person.reward.min)} to ${fmt(person.reward.max)}`;
     renderCost();
   })
   .catch(() => {});

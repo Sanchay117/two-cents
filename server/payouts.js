@@ -64,9 +64,24 @@ async function pay({ testerId, reportId, amount, asset, description, isDemo }) {
     if (reportId) db.prepare(`UPDATE reports SET status = 'paid' WHERE id = ?`).run(reportId);
     return getPayout(id);
   } catch (err) {
+    // The raw error is kept for us; the visitor gets it in plain words.
     db.prepare(`UPDATE payouts SET status = 'failed', error = ? WHERE id = ?`).run(String(err.message), id);
-    throw err;
+    throw plainError(err, asset);
   }
+}
+
+// Fiber says "max outbound liquidity 0 is insufficient" when the payer has no
+// open channel in that currency, and a non-zero number when the channel is
+// open but too empty for this payout.
+function plainError(err, asset) {
+  const message = String(err.message);
+  let plain = null;
+  if (/max outbound liquidity 0 /.test(message)) plain = `There's no ${asset} payout channel open yet, so this can't be paid.`;
+  else if (/max outbound liquidity/.test(message)) plain = `The ${asset} payout channel doesn't have enough left to pay this.`;
+  if (!plain) return err;
+  const out = new Error(plain);
+  out.status = 503;
+  return out;
 }
 
 export function getPayout(id) {

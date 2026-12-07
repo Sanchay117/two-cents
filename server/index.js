@@ -245,14 +245,18 @@ route("GET", /^\/api\/overview$/, async () => {
     .prepare(`SELECT * FROM payouts WHERE status = 'paid' ORDER BY settled_at DESC LIMIT 6`)
     .all()
     .map(publicPayout);
+  // The nodes can be online with no channel in the payout currency yet
+  // (a RUSD channel not opened), so the page is told both.
   let channel = null;
+  let nodesOnline = true;
   try {
     channel = await channelState();
   } catch {
-    channel = null; // nodes offline; the page says so
+    nodesOnline = false; // the page says so
   }
   return {
     asset: PAYOUT_ASSET,
+    nodesOnline,
     realTests,
     realReports,
     payouts: paid.n,
