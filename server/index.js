@@ -8,7 +8,7 @@ import { PORT, ROOT_DIR } from "./config.js";
 import { db, now } from "./db.js";
 import { SHANNONS_PER_CKB } from "./fiber.js";
 import { channelState, getPayout, payTester, payer, wallet } from "./payouts.js";
-import { DEMO_AMOUNT, SAMPLE, seedSample } from "./seed.js";
+import { DEMO_AMOUNT, SAMPLE, isFounderSample, seedSample } from "./seed.js";
 
 seedSample();
 
@@ -141,9 +141,12 @@ function reportFlags(r, answers) {
   if (r.seconds_spent !== null && r.seconds_spent < 60) flags.push("Finished in under a minute");
   const distinct = new Set(answers.map((a) => a.trim().toLowerCase()));
   if (distinct.size < answers.length) flags.push("Gave the same answer twice");
+  // Only the later of two matching notes is flagged: the earlier one is the original.
   const copied = db
-    .prepare(`SELECT 1 FROM reports WHERE test_id = ? AND id != ? AND lower(trim(confusion)) = lower(trim(?))`)
-    .get(r.test_id, r.id, r.confusion);
+    .prepare(
+      `SELECT 1 FROM reports WHERE test_id = ? AND id != ? AND submitted_at < ? AND lower(trim(confusion)) = lower(trim(?))`,
+    )
+    .get(r.test_id, r.id, r.submitted_at, r.confusion);
   if (copied) flags.push("Same note as another report");
   return flags;
 }
@@ -174,7 +177,7 @@ function publicPayout(p) {
   if (!p) return null;
   const tester = db.prepare(`SELECT handle FROM people WHERE id = ?`).get(p.tester_id);
   const report = p.report_id ? db.prepare(`SELECT test_id FROM reports WHERE id = ?`).get(p.report_id) : null;
-  const test = report ? db.prepare(`SELECT id, app_name FROM tests WHERE id = ?`).get(report.test_id) : null;
+  const test = report ? db.prepare(`SELECT id, app_name, is_sample FROM tests WHERE id = ?`).get(report.test_id) : null;
   return {
     id: p.id,
     tester: tester?.handle,
@@ -185,14 +188,21 @@ function publicPayout(p) {
     fee: p.fee,
     settleMs: p.settle_ms,
     isDemo: !!p.is_demo,
-    test: test ? { id: test.id, appName: test.app_name } : p.is_demo ? { id: SAMPLE.testId, appName: "Sample report" } : null,
+    test: test
+      ? { id: test.id, appName: test.app_name, isSample: !!test.is_sample }
+      : p.is_demo
+        ? { id: SAMPLE.testId, appName: "Sample report", isSample: true }
+        : null,
     createdAt: p.created_at,
     settledAt: p.settled_at,
     error: p.error,
   };
 }
 
-// Demo payouts are rate limited so one visitor can't drain the channel.
+const clientIp = (req) => req.headers["x-forwarded-for"]?.split(",")[0].trim() || req.socket.remoteAddress;
+
+// Demo payouts (the sample report, and reports on sample tests) are rate
+// limited so one visitor can't drain the channel.
 const demoHits = new Map();
 function allowDemo(ip) {
   const t = now();
@@ -252,10 +262,12 @@ route("GET", /^\/api\/overview$/, async () => {
   };
 });
 
+// Real tests and the sample tests anyone can take (not Kopi Ledger, whose app
+// doesn't exist). The page puts real open tests first.
 route("GET", /^\/api\/tests$/, () =>
   db
-    .prepare(`SELECT * FROM tests WHERE is_sample = 0 ORDER BY created_at DESC LIMIT 50`)
-    .all()
+    .prepare(`SELECT * FROM tests WHERE id != ? ORDER BY created_at DESC LIMIT 60`)
+    .all(SAMPLE.testId)
     .map(publicTest),
 );
 
@@ -283,8 +295,10 @@ route("POST", /^\/api\/tests$/, async (req, res, p) => {
 route("GET", /^\/api\/tests\/([\w-]+)$/, (req, res, p, [id]) => {
   const test = testRow(id);
   const isOwner = test.owner_id === p.id;
-  const out = { test: publicTest(test), isOwner };
-  if (isOwner) {
+  // Kopi Ledger's founder page is open to everyone.
+  const isSampleFounder = isFounderSample(test);
+  const out = { test: publicTest(test), isOwner, isSampleFounder };
+  if (isOwner || isSampleFounder) {
     out.reports = db
       .prepare(`SELECT * FROM reports WHERE test_id = ? ORDER BY submitted_at DESC`)
       .all(id)
@@ -306,7 +320,7 @@ route("POST", /^\/api\/tests\/([\w-]+)\/start$/, (req, res, p, [id]) => {
 
 route("POST", /^\/api\/tests\/([\w-]+)\/report$/, async (req, res, p, [id]) => {
   const test = testRow(id);
-  if (test.is_sample) throw new HttpError(400, "That's the sample test. Pick a real one from the list.");
+  if (isFounderSample(test)) throw new HttpError(400, "Kopi Ledger is made up, so it can't be tested. Pick a test from the list.");
   if (test.owner_id === p.id) throw new HttpError(400, "You can't test your own app.");
   if (db.prepare(`SELECT 1 FROM reports WHERE test_id = ? AND tester_id = ?`).get(id, p.id)) {
     throw new HttpError(400, "You've already sent a report for this test.");
@@ -317,6 +331,10 @@ route("POST", /^\/api\/tests\/([\w-]+)\/report$/, async (req, res, p, [id]) => {
   const answers = body.answers.map((a, i) => text(a, `Your answer to task ${i + 1}`, 2, 1000));
   const confusion = text(body.confusion, "The thing that confused you", 5, 1000);
   const device = text(body.device || "unknown device", "Device", 1, 80);
+  // Checked before saving, so a tester who hits the limit can send again later.
+  if (test.is_sample && !allowDemo(clientIp(req))) {
+    throw new HttpError(429, "Sample tests pay out a limited number of times an hour from one place. Try again in a few minutes.");
+  }
   const started = db.prepare(`SELECT started_at FROM starts WHERE test_id = ? AND tester_id = ?`).get(id, p.id);
   const startedAt = started?.started_at || now();
   const reportId = randomUUID();
@@ -324,7 +342,24 @@ route("POST", /^\/api\/tests\/([\w-]+)\/report$/, async (req, res, p, [id]) => {
     `INSERT INTO reports (id, test_id, tester_id, answers, confusion, started_at, submitted_at, seconds_spent, device)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(reportId, id, p.id, JSON.stringify(answers), confusion, startedAt, now(), Math.round((now() - startedAt) / 1000), device);
-  return publicReport(db.prepare(`SELECT * FROM reports WHERE id = ?`).get(reportId));
+
+  // A sample test has no founder to read reports, so Two Cents approves each
+  // one straight away. It counts as a demo payout, never as a real one.
+  let payoutError = null;
+  if (test.is_sample) {
+    await payTester({
+      testerId: p.id,
+      reportId,
+      amount: test.reward,
+      description: `Two Cents sample test: ${test.app_name}`,
+      isDemo: true,
+    }).catch((err) => {
+      payoutError = /fetch failed|ECONNREFUSED/.test(String(err.cause || err.message))
+        ? "The Fiber nodes are offline right now."
+        : err.message;
+    });
+  }
+  return { ...publicReport(db.prepare(`SELECT * FROM reports WHERE id = ?`).get(reportId)), payoutError };
 });
 
 route("POST", /^\/api\/reports\/([\w-]+)\/(approve|decline)$/, async (req, res, p, [id, action]) => {
@@ -346,12 +381,22 @@ route("POST", /^\/api\/reports\/([\w-]+)\/(approve|decline)$/, async (req, res, 
   return { payout: publicPayout(payout), channel: await channelState() };
 });
 
+// Approving a sample report: the home page's, or any of the four on Kopi
+// Ledger's founder page. The report itself stays "waiting" for the next visitor.
 route("POST", /^\/api\/demo\/pay$/, async (req, res) => {
-  const ip = req.headers["x-forwarded-for"]?.split(",")[0].trim() || req.socket.remoteAddress;
-  if (!allowDemo(ip)) throw new HttpError(429, "Easy there. Try again in a few seconds.");
+  const body = await readJson(req);
+  let testerId = SAMPLE.testerId;
+  if (body.reportId) {
+    const report = db
+      .prepare(`SELECT tester_id FROM reports WHERE id = ? AND test_id = ?`)
+      .get(String(body.reportId), SAMPLE.testId);
+    if (!report) throw new HttpError(404, "That isn't one of the sample reports.");
+    testerId = report.tester_id;
+  }
+  if (!allowDemo(clientIp(req))) throw new HttpError(429, "Easy there. Try again in a few seconds.");
   const before = await channelState();
   const payout = await payTester({
-    testerId: SAMPLE.testerId,
+    testerId,
     amount: DEMO_AMOUNT,
     description: "Two Cents demo: sample report",
     isDemo: true,

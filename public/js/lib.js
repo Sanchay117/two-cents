@@ -227,11 +227,13 @@ export function reportHTML(report, test, { tag = "Report", actions = "", id } = 
 const MICRO = "TWO CENTS · PAID OVER FIBER NETWORK · CKB TESTNET · NO CASH VALUE · ";
 
 export function noteHTML(payout, channel, { animate = true, link = true } = {}) {
-  const what = payout.isDemo
-    ? "for the sample report (a demo payout)"
-    : payout.test
-      ? `for a report on ${esc(payout.test.appName)}`
-      : "";
+  const test = payout.test;
+  const what =
+    test && test.id !== "sample"
+      ? `for a report on ${esc(test.appName)}${test.isSample ? " (a sample test)" : ""}`
+      : payout.isDemo
+        ? "for a sample report (a demo payout)"
+        : "";
   const left = channel ? `${ckb(channel.payerBalance, 0)} CKB` : "unknown";
   return `
     <article class="note${animate ? " printing" : ""}" aria-label="Payout receipt">

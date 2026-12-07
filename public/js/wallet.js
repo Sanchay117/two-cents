@@ -17,7 +17,7 @@ try {
   const paid = w.payouts.map(
     (p) => `
       <a href="/p/${esc(p.id)}">
-        <span>${esc(p.test?.appName || "A test")} <span class="muted small">· ${esc(ago(p.settledAt))}</span></span>
+        <span>${esc(p.test?.appName || "A test")} <span class="muted small">· ${p.test?.isSample ? "sample · " : ""}${esc(ago(p.settledAt))}</span></span>
         <span class="right">+${ckb(p.amount)} CKB · ${esc(p.settleMs)} ms</span>
       </a>`,
   );

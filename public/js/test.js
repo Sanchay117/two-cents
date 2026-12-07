@@ -1,6 +1,8 @@
 // One test, seen two ways:
 // - by the person who posted it: incoming reports, with "approve and pay";
 // - by anyone else: open the app, do the tasks, send a report, get paid.
+// Kopi Ledger's founder page is open to everyone, and its approvals are demo
+// payouts. Sample tests of real apps are approved as soon as a report is sent.
 import { $, $$, ago, api, ckb, deviceLabel, esc, fillMe, initChrome, noteHTML, reportHTML } from "/js/lib.js";
 
 initChrome();
@@ -21,18 +23,22 @@ async function load() {
     return;
   }
   document.title = `${state.test.appName} · Two Cents`;
-  if (state.isOwner) renderOwner();
+  if (state.isOwner || state.isSampleFounder) renderOwner();
   else renderTester();
 }
 
 function head(eyebrow) {
   const t = state.test;
+  // Kopi Ledger's link goes nowhere, so it isn't shown.
+  const link = state.isSampleFounder
+    ? ""
+    : `<p class="small"><a href="${esc(t.appUrl)}" target="_blank" rel="noopener">${esc(t.appUrl)}</a></p>`;
   return `
     <section class="page-head"><div class="wrap">
       <p class="eyebrow">${eyebrow}</p>
       <h1>${esc(t.appName)}</h1>
       <p class="lede">${esc(t.pitch)}</p>
-      <p class="small"><a href="${esc(t.appUrl)}" target="_blank" rel="noopener">${esc(t.appUrl)}</a></p>
+      ${link}
     </div></section>`;
 }
 
@@ -40,21 +46,25 @@ function head(eyebrow) {
 
 function renderOwner() {
   const t = state.test;
+  const sample = state.isSampleFounder;
   const link = `${location.origin}/t/${t.id}`;
   const posted = new URLSearchParams(location.search).has("posted");
-  $("#page").innerHTML = `
-    ${head(`Your test · posted ${esc(ago(t.createdAt))}`)}
-    <section class="tight"><div class="wrap two-col aside-first">
-      <div class="stack" id="reports"></div>
-      <aside class="stack">
-        ${posted ? `<p class="notice good">Posted. Send this link to people who have never seen your app.</p>` : ""}
+  const share = `
         <div class="card stack">
           <p class="eyebrow">Link for testers</p>
           <div class="share">
             <input readonly value="${esc(link)}" aria-label="Link for testers">
             <button class="btn ghost" type="button" id="copy">Copy</button>
           </div>
-        </div>
+        </div>`;
+  $("#page").innerHTML = `
+    ${head(sample ? "Sample founder page" : `Your test · posted ${esc(ago(t.createdAt))}`)}
+    <section class="tight"><div class="wrap two-col aside-first">
+      <div class="stack" id="reports"></div>
+      <aside class="stack">
+        ${sample ? `<p class="notice">This is what a founder sees after posting a test. Kopi Ledger is made up and we wrote these four reports, two of them to show the flags. Approving one sends a real ${ckb(t.reward)} CKB Fiber payment from our channel.</p>` : ""}
+        ${posted ? `<p class="notice good">Posted. Send this link to people who have never seen your app.</p>` : ""}
+        ${sample ? "" : share}
         <div class="card stack">
           <p class="eyebrow">This test</p>
           <div class="cost">
@@ -70,7 +80,7 @@ function renderOwner() {
       </aside>
     </div></section>`;
 
-  $("#copy").addEventListener("click", async () => {
+  $("#copy")?.addEventListener("click", async () => {
     await navigator.clipboard?.writeText(link).catch(() => {});
     $("#copy").textContent = "Copied";
     setTimeout(() => ($("#copy").textContent = "Copy"), 1600);
@@ -78,7 +88,7 @@ function renderOwner() {
 
   $("#reports").addEventListener("click", onReportClick);
   renderReports();
-  setInterval(checkForReports, 8000);
+  if (!sample) setInterval(checkForReports, 8000);
 }
 
 function ownerActions(r) {
@@ -96,6 +106,10 @@ function ownerActions(r) {
 }
 
 function slipFor(r) {
+  // Sample reports have no real submission time, so none is shown.
+  if (state.isSampleFounder) {
+    return reportHTML({ ...r, submittedAt: null }, state.test, { tag: "Sample report", id: `r-${r.id}`, actions: ownerActions(r) });
+  }
   return reportHTML(r, state.test, { id: `r-${r.id}`, actions: ownerActions(r) });
 }
 
@@ -141,19 +155,23 @@ async function onReportClick(event) {
   const status = slip.querySelector(".pay-status");
   const buttons = $$("button", slip);
 
-  if (decline && !confirm("Decline this report? The tester won't be paid.")) return;
+  const sample = state.isSampleFounder;
+  if (decline && !sample && !confirm("Decline this report? The tester won't be paid.")) return;
 
   buttons.forEach((b) => (b.disabled = true));
   if (approve) approve.textContent = "Paying over Fiber…";
   status.textContent = "";
   try {
     if (approve) {
-      const { payout, channel } = await api(`reports/${reportId}/approve`, {});
+      // A sample report stays "waiting" on the server, so the next visitor can
+      // approve it too; only this page shows it as paid.
+      const res = sample ? await api("demo/pay", { reportId }) : await api(`reports/${reportId}/approve`, {});
+      const payout = res.payout;
       report.status = "paid";
       report.payout = { id: payout.id, amount: payout.amount, settleMs: payout.settleMs, paymentHash: payout.paymentHash };
-      slip.querySelector(".slip-receipt").innerHTML = noteHTML(payout, channel);
+      slip.querySelector(".slip-receipt").innerHTML = noteHTML(payout, res.channel ?? res.after);
     } else {
-      await api(`reports/${reportId}/decline`, {});
+      if (!sample) await api(`reports/${reportId}/decline`, {});
       report.status = "declined";
     }
     slip.querySelector(".slip-actions").innerHTML = ownerActions(report);
@@ -171,19 +189,22 @@ const draftKey = `two-cents-draft-${id}`;
 
 function renderTester() {
   const t = state.test;
+  // A sample test has no founder: it pays as soon as the report is sent.
+  const auto = t.isSample;
   $("#page").innerHTML = `
-    ${head(t.isSample ? "Sample test" : "Take this test")}
+    ${head(auto ? "Sample test" : "Take this test")}
     <section class="tight"><div class="wrap two-col aside-first">
       <div class="stack" id="main"></div>
       <aside class="stack">
         <div class="card hatched stack">
           <div class="big-number">${ckb(t.reward)} <span class="small">CKB</span></div>
-          <p class="small muted">paid to you over Fiber when ${esc(t.owner)} approves your report</p>
+          <p class="small muted">${auto ? "paid to you over Fiber as soon as you send your report" : `paid to you over Fiber when ${esc(t.owner)} approves your report`}</p>
           <div class="cost">
-            <div class="cost-row"><span>Spots left</span><b id="spots">${t.slotsLeft} of ${t.slots}</b></div>
+            ${auto ? "" : `<div class="cost-row"><span>Spots left</span><b id="spots">${t.slotsLeft} of ${t.slots}</b></div>`}
             <div class="cost-row"><span>Testing as</span><b data-me>you</b></div>
           </div>
         </div>
+        ${auto ? `<p class="notice small">Two Cents posted this sample so you can try being a tester; ${esc(t.appName)}'s makers didn't ask for it. Reports here are approved automatically. On a real test, the founder reads yours first.</p>` : ""}
       </aside>
     </div></section>`;
   fillMe($("#page"));
@@ -195,12 +216,6 @@ function renderTesterMain() {
   const main = $("#main");
   const tasks = `<ol class="tasks-list">${t.tasks.map((task) => `<li>${esc(task)}</li>`).join("")}</ol>`;
 
-  if (t.isSample) {
-    main.innerHTML = `
-      <div class="notice">This is the sample test from the home page, so it doesn't take reports. You can still <a href="/#sample">approve the sample report</a> to see a real payout, or <a href="/tests">take a real test</a>.</div>
-      <div class="card stack"><p class="eyebrow">The tasks</p>${tasks}</div>`;
-    return;
-  }
   if (state.myReport) return renderMyReport();
   if (t.slotsLeft <= 0) {
     main.innerHTML = `<div class="notice">This test is full. <a href="/tests">Pick another one</a>.</div>`;
@@ -299,7 +314,8 @@ async function send(event) {
     localStorage.removeItem(draftKey);
     clearInterval(timerHandle);
     state.test.slotsLeft = Math.max(0, state.test.slotsLeft - 1);
-    $("#spots").textContent = `${state.test.slotsLeft} of ${state.test.slots}`;
+    const spots = $("#spots");
+    if (spots) spots.textContent = `${state.test.slotsLeft} of ${state.test.slots}`;
     renderMyReport();
   } catch (err) {
     $("#error").textContent = err.message;
@@ -313,10 +329,15 @@ async function renderMyReport() {
   const t = state.test;
   const r = state.myReport;
   let top;
-  if (r.status === "waiting") {
+  if (r.status === "waiting" && t.isSample) {
+    // The automatic payout failed (the nodes were offline, for example).
+    top = `<div class="notice">Sent, but the payout didn't go through${r.payoutError ? `: ${esc(r.payoutError)}` : "."} Your report is saved.</div>`;
+  } else if (r.status === "waiting") {
     top = `<div class="notice">Sent. ${esc(t.owner)} will read your report, and you're paid ${ckb(t.reward)} CKB the moment they approve it. This page checks for that every few seconds, and <a href="/wallet">your page</a> keeps your balance.</div>`;
   } else if (r.status === "paid") {
-    top = `<div class="notice good">${esc(t.owner)} approved your report. You were paid over Fiber.</div><div id="my-note"></div>`;
+    top = t.isSample
+      ? `<div class="notice good">Approved automatically, since this is a sample test. You were paid over Fiber, and <a href="/wallet">your page</a> keeps your balance.</div><div id="my-note"></div>`
+      : `<div class="notice good">${esc(t.owner)} approved your report. You were paid over Fiber.</div><div id="my-note"></div>`;
   } else {
     top = `<div class="notice">${esc(t.owner)} declined this report, so it wasn't paid.</div>`;
   }
@@ -328,7 +349,7 @@ async function renderMyReport() {
     if (payout) $("#my-note").innerHTML = noteHTML(payout, channel);
   }
   clearInterval(pollHandle);
-  if (r.status === "waiting") pollHandle = setInterval(checkMyReport, 6000);
+  if (r.status === "waiting" && !t.isSample) pollHandle = setInterval(checkMyReport, 6000);
 }
 
 async function checkMyReport() {

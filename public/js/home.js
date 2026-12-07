@@ -31,7 +31,8 @@ function renderSample() {
   const { test, report, demoAmount } = overview.sample;
   const actions = `
     <button class="btn copper" id="pay" type="button">Approve and pay ${ckb(demoAmount)} CKB</button>
-    <p class="pay-status" id="pay-status">This sends a real Fiber payment on CKB testnet. No sign-up.</p>`;
+    <p class="pay-status" id="pay-status">This sends a real Fiber payment on CKB testnet. No sign-up.</p>
+    <p class="small"><a href="/t/sample">See the founder's page for this test</a>, with three more reports and the flags that catch rushed ones.</p>`;
   // The sample has no real submission time, so none is shown.
   $("#sample-slip").innerHTML = reportHTML({ ...report, submittedAt: null }, test, { tag: "Sample report", actions });
   $("#pay").addEventListener("click", pay);
@@ -93,13 +94,17 @@ function renderNumbers() {
     : "";
 
   const isNew = (p) => listed.size > 0 && !listed.has(p.id);
+  const what = (p) =>
+    p.test && p.test.id !== "sample"
+      ? `${esc(p.test.appName)}${p.test.isSample ? " (sample test)" : ""}`
+      : "demo payout";
   $("#feed").innerHTML =
     o.recent
       .map(
         (p) => `
       <a href="/p/${esc(p.id)}"${isNew(p) ? ' class="fresh"' : ""}>
         <span class="amt">${ckb(p.amount)} CKB</span>
-        <span>${esc(p.tester)} <span class="muted">· ${p.isDemo ? "demo payout" : esc(p.test?.appName || "")}</span></span>
+        <span>${esc(p.tester)} <span class="muted">· ${what(p)}</span></span>
         <span class="ms">${esc(p.settleMs)} ms · ${esc(ago(p.settledAt))}</span>
       </a>`,
       )
