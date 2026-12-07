@@ -53,9 +53,14 @@ function cookies(req) {
   return out;
 }
 
+// Visitor ids are the random UUIDs minted below. A cookie holding anything
+// else, like a hand-set "tc=sample-tester", gets a new visitor instead, so
+// nobody can step into a sample person (and their demo money) or the house.
+const MINTED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 function me(req, res) {
   const id = cookies(req).tc;
-  if (id) {
+  if (id && MINTED_ID.test(id)) {
     const person = db.prepare(`SELECT * FROM people WHERE id = ?`).get(id);
     if (person) return person;
   }

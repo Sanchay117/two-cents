@@ -384,3 +384,23 @@ test("recycling pays demo money back to the payer and leaves what real people ea
   assert.equal(fiber.channel.wallet, 2 * CKB);
   assert.equal(await balance(tester), 2 * CKB);
 });
+
+// ---------- who you are ----------
+
+test("a hand-set cookie can't make you one of the sample people", async () => {
+  const app = await shared();
+  // The made-up sample tester now holds demo money.
+  assert.equal((await app.visitor().post("/api/demo/pay")).status, 200);
+  for (const id of ["sample-tester", "two-cents", "sample-founder"]) {
+    const v = app.visitor();
+    v.cookie = `tc=${id}`;
+    const me = (await v.get("/api/me")).body;
+    assert.notEqual(me.id, id);
+    assert.match(me.handle, /^Stranger /);
+    const wallet = (await v.get("/api/wallet")).body;
+    assert.deepEqual(wallet.balances, {});
+    assert.deepEqual(wallet.myTests, []);
+    const check = await v.post("/api/withdraw/check", { invoice: app.fiber.testerInvoice({ amount: CKB }) });
+    assert.match(check.body.error, /nothing to withdraw/);
+  }
+});
