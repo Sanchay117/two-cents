@@ -204,7 +204,7 @@ function renderTester() {
             <div class="cost-row"><span>Testing as</span><b data-me>you</b></div>
           </div>
         </div>
-        ${auto ? `<p class="notice small">Two Cents posted this sample so you can try being a tester; ${esc(t.appName)}'s makers didn't ask for it. Reports here are approved automatically. On a real test, the founder reads yours first.</p>` : ""}
+        ${auto ? `<p class="notice small">Two Cents posted this sample so you can try being a tester; the makers of ${esc(t.appName)} didn't ask for it. Reports here are approved automatically. On a real test, the founder reads yours first.</p>` : ""}
       </aside>
     </div></section>`;
   fillMe($("#page"));

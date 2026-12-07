@@ -18,13 +18,14 @@ Real, on CKB testnet:
 
 - Two Fiber nodes (`fnn` v0.11.0-rc1, the official release build): a payer node and a wallet node, joined by a private channel that was opened on chain once.
 - Every payout is a Fiber payment. The wallet node makes an invoice, the payer node pays it, and the server waits for Fiber to report success. On one machine, payouts have settled in 15 to 19 ms with a fee of 0.
+- Payouts in a token work too. Started with `PAYOUT_ASSET=cWBTC`, the app paid testers in cWBTC (a test token from Fiber's own guide) over a channel funded with it, in 16 to 18 ms.
 
 Not yet:
 
 - Real money. Payouts are testnet CKB, which has no cash value.
 - Founders paying in. On testnet every payout comes from Two Cents' own channel.
 - Withdrawals. Testers' earnings sit in the wallet node, with each person's share kept in the database, so for now Two Cents holds them.
-- Stablecoin payouts. Paying in RUSD is built and checked against our nodes, but our RUSD channel isn't funded yet: the Stable++ faucet's claims fail, and minting RUSD on testnet needs about 110,000 CKB of collateral. See [Paying in RUSD](#paying-in-rusd).
+- Dollar payouts. Paying in RUSD, a dollar stablecoin, uses the same code as cWBTC, but testnet RUSD can't be had right now: the Stable++ faucet's claims fail, and minting RUSD on testnet needs about 110,000 CKB of collateral. See [Paying in a token](#paying-in-a-token).
 - Fiber's Hosted LSP, which would let testers keep their own keys on their phone.
 - Accounts. A visitor is a random name in a cookie. Abuse limits are light: reports that took under a minute, repeat themselves or copy another report are flagged for the founder, a tester gets at most 50 CKB (or 5 RUSD) per test, a test takes at most 10 testers, and demo payouts are rate limited per IP.
 
@@ -46,7 +47,7 @@ This downloads `fnn` v0.11.0-rc1 for your computer into `.fiber/bin` and checks 
 npm run fiber:setup
 ```
 
-This makes a key for each node and prints two testnet addresses. Fund both at <https://faucet.nervos.org/>. The payer needs a bit over 3,000 CKB to open the channel, and the wallet node puts in about 100 CKB of its own.
+This makes a key for each node, prints two testnet addresses, and adds cWBTC to each node's list of accepted tokens. Fund both at <https://faucet.nervos.org/>. The payer needs a bit over 3,000 CKB to open the channel, and the wallet node puts in about 100 CKB of its own.
 
 ```bash
 npm run fiber:start
@@ -74,24 +75,24 @@ Open <http://127.0.0.1:4317>. `npm run fiber:status` shows each node's balance, 
 
 `.fiber/` holds the nodes' private keys. It is in `.gitignore`; never commit it.
 
-## Paying in RUSD
+## Paying in a token
 
-RUSD is a dollar stablecoin on CKB, and a Fiber channel can hold it, so testers can be paid in dollars instead of CKB.
+A Fiber channel can hold a token instead of CKB. Two Cents can pay testers in RUSD, a dollar stablecoin on CKB, or in cWBTC, a test token from Fiber's own guide that's easy to get on testnet.
 
-1. Get RUSD into the payer node's address. `npm run fiber:status` shows how much each node holds.
-2. Open a RUSD channel next to the CKB one. It needs at least 10 RUSD, the smallest RUSD channel the wallet node accepts (`auto_accept_amount` in its config).
-
-```bash
-npm run fiber:channel -- --rusd 20
-```
-
-3. Start the app with payouts in RUSD.
+1. Get the token into the payer node's address. For cWBTC, paste that address into <https://faucet-cwbtc.ckb.dev/> (100 cWBTC, no wallet needed). `npm run fiber:status` shows what each node holds.
+2. Open a channel in that token next to the CKB one. It needs at least 10 of the token, the smallest token channel the wallet node accepts (`auto_accept_amount` in its config). Each node also puts some CKB into the channel cell; for cWBTC the wallet node put in 185 CKB.
 
 ```bash
-PAYOUT_ASSET=RUSD npm start
+npm run fiber:channel -- --asset cWBTC 20
 ```
 
-Amounts on the site then show in RUSD, new tests are priced in RUSD (0.10 to 5.00 per tester), and the payer pays over the RUSD channel. Tests posted before the switch still pay in CKB.
+3. Start the app paying in that token.
+
+```bash
+PAYOUT_ASSET=cWBTC npm start
+```
+
+Amounts on the site then show in that token, and the payer pays over its channel. Tests posted before the switch still pay in the currency they were posted in. For RUSD, use `RUSD` in both commands.
 
 ## How a payout works
 
@@ -104,7 +105,7 @@ browser --HTTP--> server (node:http, SQLite)
          \______ CKB testnet: the channel was opened once, on chain ______/
 ```
 
-1. The wallet node creates an invoice for the reward (`new_invoice`). A RUSD invoice carries RUSD's type script, so it can only be paid over the RUSD channel.
+1. The wallet node creates an invoice for the reward (`new_invoice`). A token invoice carries the token's type script, so it can only be paid over a channel in that token.
 2. The payer node pays it (`send_payment`).
 3. The server polls `get_payment` until the status is `Success`, then stores the payment hash, fee and settle time.
 
@@ -122,4 +123,4 @@ Payouts run one at a time, so two clicks can never race each other.
 | `public/` | Pages, CSS and browser JS. No framework, no build step. |
 | `scripts/` | Download, set up, start and fund the Fiber nodes |
 
-Settings, all optional: `PORT` (4317), `PAYOUT_ASSET` (`CKB`, or `RUSD` once the RUSD channel is open), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.
+Settings, all optional: `PORT` (4317), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.
