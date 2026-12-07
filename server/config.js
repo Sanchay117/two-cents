@@ -45,6 +45,8 @@ export const CURRENCY = "Fibt";
 // min, max, step, suggested: what a founder can offer per tester.
 // channelMin: the smallest channel the wallet node accepts on its own
 // (auto_accept_amount in its config), in whole tokens.
+// recycleAt: once demo money owed to nobody reaches this, the wallet node
+// pays it back to the payer node (see recycle() in payouts.js).
 export const ASSETS = {
   CKB: {
     symbol: "CKB",
@@ -55,6 +57,7 @@ export const ASSETS = {
     max: 50,
     step: 1,
     suggested: 5,
+    recycleAt: 20_000_000_000n, // 200 CKB
   },
   RUSD: {
     symbol: "RUSD",
@@ -71,6 +74,7 @@ export const ASSETS = {
     step: 0.05,
     suggested: 1,
     channelMin: 10,
+    recycleAt: 500_000_000n, // 5 RUSD
   },
   cWBTC: {
     symbol: "cWBTC",
@@ -86,6 +90,7 @@ export const ASSETS = {
     step: 0.0001,
     suggested: 0.001,
     channelMin: 10,
+    recycleAt: 1_000_000n, // 0.01 cWBTC
   },
 };
 
@@ -95,6 +100,12 @@ export const assetKey = (name) => Object.keys(ASSETS).find((k) => k.toLowerCase(
 // Set PAYOUT_ASSET=RUSD or cWBTC once a channel in that token is open
 // (npm run fiber:channel -- --asset cWBTC 20).
 export const PAYOUT_ASSET = assetKey(process.env.PAYOUT_ASSET) ?? "CKB";
+
+// RECYCLE_AT=50 recycles demo money in the payout currency at 50 whole tokens
+// instead of the default above.
+if (process.env.RECYCLE_AT) {
+  ASSETS[PAYOUT_ASSET].recycleAt = BigInt(Math.round(Number(process.env.RECYCLE_AT) * 1e8));
+}
 
 export const PORT = Number(process.env.PORT || 4317);
 

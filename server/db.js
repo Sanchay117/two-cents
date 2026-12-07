@@ -63,6 +63,19 @@ db.exec(`
     settled_at    INTEGER
   );
 
+  -- Demo money the wallet node paid back to the payer node.
+  CREATE TABLE IF NOT EXISTS recycles (
+    id            TEXT PRIMARY KEY,
+    asset         TEXT NOT NULL,
+    amount        INTEGER NOT NULL,
+    payment_hash  TEXT,
+    status        TEXT NOT NULL,        -- pending | paid | failed
+    fee           INTEGER NOT NULL DEFAULT 0,
+    settle_ms     INTEGER,
+    error         TEXT,
+    created_at    INTEGER NOT NULL
+  );
+
   -- When a test was opened, so we can time the attempt honestly.
   CREATE TABLE IF NOT EXISTS starts (
     test_id     TEXT NOT NULL REFERENCES tests(id),

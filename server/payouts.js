@@ -159,3 +159,74 @@ export async function channelState(asset = PAYOUT_ASSET) {
     isPublic: channel.is_public,
   };
 }
+
+// ---------- recycling demo payouts ----------
+//
+// Demo payouts (the home page's sample report, the sample founder page) go to
+// made-up testers whose ids start with "sample-", so that money is owed to
+// nobody. Once the wallet node holds `recycleAt` more than it owes real
+// people, it pays the extra back to the payer node over the same channel, so
+// demos never run the payout channel dry. Real visitors' earnings stay put.
+
+function owedToPeople(asset) {
+  return db
+    .prepare(
+      `SELECT COALESCE(SUM(amount), 0) AS n FROM payouts
+       WHERE asset = ? AND status = 'paid' AND tester_id NOT LIKE 'sample-%'`,
+    )
+    .get(asset).n;
+}
+
+export function recycle(asset) {
+  return serial(async () => {
+    const channel = await channelState(asset).catch(() => null);
+    if (channel?.state !== "ChannelReady") return null;
+    const spare = channel.walletBalance - owedToPeople(asset);
+    if (spare < Number(ASSETS[asset].recycleAt)) return null;
+
+    const id = randomUUID();
+    db.prepare(`INSERT INTO recycles (id, asset, amount, status, created_at) VALUES (?, ?, ?, 'pending', ?)`).run(
+      id,
+      asset,
+      spare,
+      now(),
+    );
+    try {
+      const udt = ASSETS[asset].udtScript;
+      const { invoice_address: invoice, invoice: parsed } = await payer.newInvoice({
+        amount: hex(spare),
+        currency: CURRENCY,
+        description: "Two Cents: demo payouts back to the payer",
+        expiry: hex(600),
+        ...(udt && { udt_type_script: udt }),
+      });
+      const paymentHash = parsed.data.payment_hash;
+      const started = performance.now();
+      let payment = await wallet.sendPayment({ invoice });
+      while (payment.status === "Created" || payment.status === "Inflight") {
+        if (performance.now() - started > 30_000) throw new Error("Did not settle within 30 seconds.");
+        await sleep(10);
+        payment = await wallet.getPayment(paymentHash);
+      }
+      if (payment.status !== "Success") throw new Error(payment.failed_error || `Payment ${payment.status}`);
+      const settleMs = Math.max(1, Math.round(performance.now() - started));
+      db.prepare(`UPDATE recycles SET status = 'paid', payment_hash = ?, fee = ?, settle_ms = ? WHERE id = ?`).run(
+        paymentHash,
+        Number(big(payment.fee)),
+        settleMs,
+        id,
+      );
+      console.log(`Recycled ${spare / 1e8} ${asset} of demo payouts to the payer node in ${settleMs} ms.`);
+      return db.prepare(`SELECT * FROM recycles WHERE id = ?`).get(id);
+    } catch (err) {
+      db.prepare(`UPDATE recycles SET status = 'failed', error = ? WHERE id = ?`).run(String(err.message), id);
+      console.warn(`Recycling ${asset} demo payouts failed: ${err.message}`);
+      return null;
+    }
+  });
+}
+
+// Checked shortly after start, then every 5 minutes, for every currency with a channel.
+const recycleAll = () => Object.keys(ASSETS).forEach((asset) => recycle(asset));
+setTimeout(recycleAll, 5_000).unref();
+setInterval(recycleAll, 5 * 60_000).unref();
