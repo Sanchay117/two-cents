@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { randomUUID, randomInt } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-import { ASSETS, PAYOUT_ASSET, PORT, ROOT_DIR, TRUST_PROXY } from "./config.js";
+import { ASSETS, HOST, PAYOUT_ASSET, PORT, ROOT_DIR, TRUST_PROXY } from "./config.js";
 import { balanceOf, db, now } from "./db.js";
 import { channelState, getPayout, payTester, payer, wallet } from "./payouts.js";
 import { DEMO_AMOUNT, SAMPLE, isFounderSample, seedSample } from "./seed.js";
@@ -566,4 +566,4 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => console.log(`Two Cents on http://127.0.0.1:${PORT}`));
+server.listen(PORT, HOST, () => console.log(`Two Cents on http://${HOST || "127.0.0.1"}:${PORT}`));

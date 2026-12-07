@@ -1,0 +1,19 @@
+# Both Fiber nodes (payer and wallet), kept running by systemd.
+# setup.sh fills in @APP_DIR@ and installs this in /etc/systemd/system/.
+# If either node stops, start-nodes.mjs stops the other and exits, and
+# systemd starts the pair again.
+[Unit]
+Description=Two Cents Fiber nodes (payer and wallet)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=twocents
+WorkingDirectory=@APP_DIR@
+ExecStart=/usr/local/bin/node scripts/start-nodes.mjs
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

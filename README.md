@@ -82,6 +82,34 @@ Open <http://127.0.0.1:4317>. `npm run fiber:status` shows each node's balance, 
 
 `.fiber/` holds the nodes' private keys. It is in `.gitignore`; never commit it.
 
+## Put it on a server
+
+The live site needs a machine that stays on: the nodes must be online to pay, and their keys and channels live on its disk. `deploy/` sets up a fresh Ubuntu 24.04 server, with systemd restarting anything that stops and Caddy serving HTTPS. 1 GB of memory is enough; both nodes together peaked at 285 MB.
+
+1. From your computer, copy the code to the server:
+
+```bash
+sh deploy/push.sh root@203.0.113.5
+```
+
+2. On the server, run the one-time setup with the address people will open. Without a domain, use the server's IP with dashes plus `.sslip.io`, which points at that IP:
+
+```bash
+sh /opt/two-cents/deploy/setup.sh 203-0-113-5.sslip.io
+```
+
+It installs Node 24 and Caddy, adds a `twocents` user, downloads fnn, installs two services (`two-cents-nodes` and `two-cents`), and lets only SSH, HTTP and HTTPS through. The app listens on 127.0.0.1 behind Caddy, with `TRUST_PROXY=1`.
+
+3. Move your funded nodes and database there. Stop the nodes and the app on your computer first (`push.sh` refuses while they run), and never start them on your computer again: two copies of one node would sign different versions of the same channels.
+
+```bash
+sh deploy/push.sh root@203.0.113.5 --move-nodes
+```
+
+Or make new nodes on the server instead (`runuser -u twocents -- npm run fiber:setup` in `/opt/two-cents`), then fund them and open the channels as above.
+
+To update the site, run step 1 again. Logs are in `journalctl -u two-cents` and `.fiber/nodes/*/fnn.log` on the server. Copy `.fiber/` and `data/` off the server now and then as a backup.
+
 ## Paying in a token
 
 A Fiber channel can hold a token instead of CKB. Two Cents can pay testers in RUSD, a dollar stablecoin on CKB, or in cWBTC, a test token from Fiber's own guide that's easy to get on testnet.
@@ -146,5 +174,6 @@ Demo payouts go to made-up sample testers, so that money is owed to nobody. Ever
 | `server/seed.js` | The labelled samples: the home page report, the sample founder page and the sample tests |
 | `public/` | Pages, CSS and browser JS. No framework, no build step. |
 | `scripts/` | Download, set up, start and fund the Fiber nodes |
+| `deploy/` | Put it on an Ubuntu server: setup, push, systemd services, Caddy |
 
-Settings, all optional: `PORT` (4317), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `TRUST_PROXY` (`1` only behind your own reverse proxy, so the demo rate limit sees visitors' real addresses), `RECYCLE_AT` (when to pay demo money back to the payer, in whole tokens of the payout currency; 200 CKB by default), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `FIBER_HUB_PUBKEY` (the public node withdrawals leave through; CkbaNode-1 by default), `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.
+Settings, all optional: `PORT` (4317), `HOST` (`127.0.0.1` on a server, so only the proxy can reach the app; every interface by default), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `TRUST_PROXY` (`1` only behind your own reverse proxy, so the demo rate limit sees visitors' real addresses), `RECYCLE_AT` (when to pay demo money back to the payer, in whole tokens of the payout currency; 200 CKB by default), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `FIBER_HUB_PUBKEY` (the public node withdrawals leave through; CkbaNode-1 by default), `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.

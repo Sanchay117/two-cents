@@ -38,8 +38,13 @@ fi
 
 tar -xzf "$TMP/$FILE" -C "$TMP"
 mkdir -p "$DIR/bin"
-cp "$(find "$TMP" -type f -name fnn | head -n 1)" "$DIR/bin/fnn"
-cp "$(find "$TMP" -type f -name fnn-cli | head -n 1)" "$DIR/bin/fnn-cli"
-chmod +x "$DIR/bin/fnn" "$DIR/bin/fnn-cli"
+# Copied in under a new name, then renamed over the old one: Linux won't let
+# a running binary be overwritten in place, but a running node keeps the old
+# file through a rename. Restart the nodes to use the new one.
+for bin in fnn fnn-cli; do
+  cp "$(find "$TMP" -type f -name "$bin" | head -n 1)" "$DIR/bin/$bin.new"
+  chmod +x "$DIR/bin/$bin.new"
+  mv -f "$DIR/bin/$bin.new" "$DIR/bin/$bin"
+done
 cp "$(find "$TMP" -type f -path '*testnet*' -name config.yml | head -n 1)" "$DIR/testnet-config.yml"
 echo "Installed fnn $VERSION in $DIR/bin, testnet config in $DIR/testnet-config.yml"

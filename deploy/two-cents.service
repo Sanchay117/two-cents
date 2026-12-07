@@ -1,0 +1,19 @@
+# The Two Cents web app, behind Caddy. It listens on 127.0.0.1 only, so the
+# one way in is through Caddy, and TRUST_PROXY=1 lets the demo rate limit
+# read visitors' real addresses from the header Caddy adds.
+# setup.sh fills in @APP_DIR@ and installs this in /etc/systemd/system/.
+[Unit]
+Description=Two Cents web app
+After=two-cents-nodes.service
+Wants=two-cents-nodes.service
+
+[Service]
+User=twocents
+WorkingDirectory=@APP_DIR@
+Environment=HOST=127.0.0.1 PORT=4317 TRUST_PROXY=1
+ExecStart=/usr/local/bin/node server/index.js
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

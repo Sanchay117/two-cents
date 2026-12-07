@@ -119,6 +119,10 @@ if (process.env.RECYCLE_AT) {
 }
 
 export const PORT = Number(process.env.PORT || 4317);
+// HOST=127.0.0.1 on a server, so the app is only reachable through the proxy
+// in front of it. Unset, it listens on every interface (handy for trying it
+// from a phone on the same Wi-Fi).
+export const HOST = process.env.HOST || undefined;
 
 // Set TRUST_PROXY=1 only behind your own reverse proxy (Caddy, nginx). The demo
 // rate limit then reads the visitor's address from the last X-Forwarded-For
