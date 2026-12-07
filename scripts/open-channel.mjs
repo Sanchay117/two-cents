@@ -3,49 +3,69 @@
 // confirmed on CKB testnet and the channel is ready for payments.
 //
 // usage: npm run fiber:channel -- [amount in CKB, default 3000]
-import { NODES } from "../server/config.js";
-import { SHANNONS_PER_CKB, ckb, fiberClient, hex, peerIdFromPubkey } from "../server/fiber.js";
+//        npm run fiber:channel -- --rusd [amount in RUSD, default 20]
+//
+// There is one channel per currency. A RUSD channel needs that much RUSD in
+// the payer node's address on chain first (see npm run fiber:status), and at
+// least 10 RUSD: the wallet node won't accept a smaller one (auto_accept_amount
+// in its config).
+import { ASSETS, NODES } from "../server/config.js";
+import { big, fiberClient, hex, peerIdFromPubkey, sameScript } from "../server/fiber.js";
 
-const amountCkb = BigInt(process.argv[2] || 3000);
+const asset = ASSETS[process.argv.includes("--rusd") ? "RUSD" : "CKB"];
+const amount = Number(process.argv.slice(2).find((a) => !a.startsWith("--")) ?? (asset.udtScript ? 20 : 3000));
+if (!(amount > 0)) throw new Error("The amount must be a number above 0.");
+if (asset.udtScript && amount < 10) throw new Error("A RUSD channel needs at least 10 RUSD; the wallet node won't accept a smaller one.");
+const units = BigInt(Math.round(amount * 1e8));
+const show = (n) => `${Number(big(n)) / 1e8} ${asset.symbol}`;
+
 const payer = fiberClient(NODES.payer.rpcUrl);
 const wallet = fiberClient(NODES.wallet.rpcUrl);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const walletInfo = await wallet.nodeInfo();
-const walletPubkey = walletInfo.pubkey;
+const walletPubkey = (await wallet.nodeInfo()).pubkey;
+const list = async () =>
+  (await payer.listChannels({ pubkey: walletPubkey, include_closed: true })).channels.filter((c) =>
+    sameScript(c.funding_udt_type_script, asset.udtScript),
+  );
 
-const ready = (await payer.listChannels({ pubkey: walletPubkey })).channels.find(
-  (c) => c.state.state_name === "ChannelReady",
-);
+const old = await list();
+const ready = old.find((c) => c.state.state_name === "ChannelReady");
 if (ready) {
-  console.log(`A channel is already ready: ${ready.channel_id} (local ${ckb(ready.local_balance)} CKB).`);
+  console.log(`A ${asset.symbol} channel is already ready: ${ready.channel_id} (payer can send ${show(ready.local_balance)}).`);
   process.exit(0);
 }
+// Channels that closed before this run don't count.
+const closedBefore = new Set(old.filter((c) => c.state.state_name === "Closed").map((c) => c.channel_id));
+const opening = old.find((c) => !closedBefore.has(c.channel_id));
 
-// 1. Connect the two nodes over Fiber's peer-to-peer protocol.
-const address = `/ip4/127.0.0.1/tcp/${NODES.wallet.p2pPort}/p2p/${peerIdFromPubkey(walletPubkey)}`;
-console.log(`connecting payer -> wallet at ${address}`);
-await payer.connectPeer(address);
-for (let i = 0; i < 20; i++) {
-  const { peers } = await payer.listPeers();
-  if (peers.some((p) => p.pubkey === walletPubkey)) break;
-  await sleep(500);
+if (opening) {
+  console.log(`A ${asset.symbol} channel is already opening (${opening.state.state_name}), so this waits for it instead of opening another.`);
+} else {
+  // 1. Connect the two nodes over Fiber's peer-to-peer protocol, unless they already are.
+  const connected = async () => (await payer.listPeers()).peers.some((p) => p.pubkey === walletPubkey);
+  if (!(await connected())) {
+    const address = `/ip4/127.0.0.1/tcp/${NODES.wallet.p2pPort}/p2p/${peerIdFromPubkey(walletPubkey)}`;
+    console.log(`connecting payer -> wallet at ${address}`);
+    await payer.connectPeer(address);
+    for (let i = 0; i < 20 && !(await connected()); i++) await sleep(500);
+  }
+
+  // 2. Ask to open a private channel. The payer locks the amount on chain.
+  const { temporary_channel_id } = await payer.openChannel({
+    pubkey: walletPubkey,
+    funding_amount: hex(units),
+    public: false,
+    ...(asset.udtScript && { funding_udt_type_script: asset.udtScript }),
+  });
+  console.log(`open_channel sent for ${show(units)}, temporary id ${temporary_channel_id}`);
 }
-
-// 2. Ask to open a private channel. The payer locks `amountCkb` on chain.
-const { temporary_channel_id } = await payer.openChannel({
-  pubkey: walletPubkey,
-  funding_amount: hex(amountCkb * SHANNONS_PER_CKB),
-  public: false,
-});
-console.log(`open_channel sent, temporary id ${temporary_channel_id}`);
 
 // 3. Wait for the funding transaction to confirm (usually a minute or two).
 const started = Date.now();
 let last = "";
 for (;;) {
-  const { channels } = await payer.listChannels({ pubkey: walletPubkey });
-  const channel = channels[0];
+  const channel = (await list()).find((c) => !closedBefore.has(c.channel_id));
   const state = channel ? channel.state.state_name : "waiting";
   if (state !== last) {
     console.log(`${Math.round((Date.now() - started) / 1000)}s  ${state}`);
@@ -54,11 +74,15 @@ for (;;) {
   if (state === "ChannelReady") {
     console.log(`channel ready: ${channel.channel_id}`);
     console.log(`funding outpoint: ${channel.channel_outpoint}`);
-    console.log(`payer can send ${ckb(channel.local_balance)} CKB`);
+    console.log(`payer can send ${show(channel.local_balance)}`);
+    if (asset.udtScript) console.log("To pay testers in RUSD, restart the app with PAYOUT_ASSET=RUSD.");
     break;
   }
-  if (state === "Closed") throw new Error("channel closed while opening; check .fiber/nodes/*/fnn.log");
-  if (Date.now() - started > 15 * 60_000) throw new Error("gave up after 15 minutes");
+  if (state === "Closed") {
+    const hint = asset.udtScript ? " Does the payer's address hold enough RUSD? See npm run fiber:status." : "";
+    throw new Error(`The channel closed while opening.${hint} Check .fiber/nodes/*/fnn.log.`);
+  }
+  if (Date.now() - started > 15 * 60_000) throw new Error("Gave up after 15 minutes. Check .fiber/nodes/*/fnn.log.");
   await sleep(3000);
 }
 process.exit(0);

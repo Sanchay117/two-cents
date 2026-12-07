@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { ASSETS, CURRENCY, NODES, PAYOUT_ASSET } from "./config.js";
 import { db, now } from "./db.js";
-import { big, fiberClient, hex } from "./fiber.js";
+import { big, fiberClient, hex, sameScript } from "./fiber.js";
 
 export const payer = fiberClient(NODES.payer.rpcUrl);
 export const wallet = fiberClient(NODES.wallet.rpcUrl);
@@ -72,10 +72,6 @@ async function pay({ testerId, reportId, amount, asset, description, isDemo }) {
 export function getPayout(id) {
   return db.prepare(`SELECT * FROM payouts WHERE id = ?`).get(id);
 }
-
-// A channel's UDT script is null for a CKB channel.
-const sameScript = (a, b) =>
-  (!a && !b) || (!!a && !!b && a.code_hash === b.code_hash && a.hash_type === b.hash_type && a.args === b.args);
 
 // The payment channel between the two nodes for one currency, as the payer
 // node sees it. There is one channel per currency.

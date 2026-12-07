@@ -60,6 +60,11 @@ export function peerIdFromPubkey(pubkeyHex) {
 export const hex = (n) => `0x${BigInt(n).toString(16)}`;
 export const big = (h) => (h === undefined || h === null ? 0n : BigInt(h));
 
+// Whether two type scripts are the same. A channel's UDT script is null for a
+// CKB channel, so two nulls match too.
+export const sameScript = (a, b) =>
+  (!a && !b) || (!!a && !!b && a.code_hash === b.code_hash && a.hash_type === b.hash_type && a.args === b.args);
+
 // 1 CKB = 100,000,000 shannons.
 export const SHANNONS_PER_CKB = 100_000_000n;
 export const ckb = (shannons) => Number(big(shannons)) / 1e8;
