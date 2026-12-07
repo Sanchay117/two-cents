@@ -1,0 +1,417 @@
+// Two Cents web server: serves the pages in public/ and a small JSON API.
+// No framework, so the whole request path is readable in this one file.
+import { createServer } from "node:http";
+import { randomUUID, randomInt } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { extname, join, normalize } from "node:path";
+import { PORT, ROOT_DIR } from "./config.js";
+import { db, now } from "./db.js";
+import { SHANNONS_PER_CKB } from "./fiber.js";
+import { channelState, getPayout, payTester, payer, wallet } from "./payouts.js";
+import { DEMO_AMOUNT, SAMPLE, seedSample } from "./seed.js";
+
+seedSample();
+
+const PUBLIC_DIR = join(ROOT_DIR, "public");
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".txt": "text/plain; charset=utf-8",
+};
+
+// Page routes. Each page is a static HTML file that loads its data from the API.
+const PAGES = [
+  [/^\/$/, "index.html"],
+  [/^\/tests$/, "tests.html"],
+  [/^\/new$/, "new.html"],
+  [/^\/wallet$/, "wallet.html"],
+  [/^\/t\/[\w-]+$/, "test.html"],
+  [/^\/p\/[\w-]+$/, "payout.html"],
+];
+
+// ---------- people (no sign-up: a random id in a cookie) ----------
+
+const HANDLE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function newHandle() {
+  let s = "";
+  for (let i = 0; i < 4; i++) s += HANDLE_CHARS[randomInt(HANDLE_CHARS.length)];
+  return `Stranger ${s}`;
+}
+
+function cookies(req) {
+  const out = {};
+  for (const part of (req.headers.cookie || "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k) out[k] = decodeURIComponent(v.join("="));
+  }
+  return out;
+}
+
+function me(req, res) {
+  const id = cookies(req).tc;
+  if (id) {
+    const person = db.prepare(`SELECT * FROM people WHERE id = ?`).get(id);
+    if (person) return person;
+  }
+  const person = { id: randomUUID(), handle: newHandle(), created_at: now() };
+  db.prepare(`INSERT INTO people (id, handle, created_at) VALUES (?, ?, ?)`).run(person.id, person.handle, person.created_at);
+  const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+  res.setHeader("Set-Cookie", `tc=${person.id}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`);
+  return person;
+}
+
+// ---------- helpers ----------
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function send(res, status, body) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+
+async function readJson(req) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 32_000) throw new HttpError(413, "That's too much text.");
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+  } catch {
+    throw new HttpError(400, "Couldn't read that request.");
+  }
+}
+
+function text(value, label, min, max) {
+  const s = typeof value === "string" ? value.trim() : "";
+  if (s.length < min) throw new HttpError(400, `${label} is too short.`);
+  if (s.length > max) throw new HttpError(400, `${label} is too long (${max} characters at most).`);
+  return s;
+}
+
+const ckbToShannons = (n) => Math.round(Number(n) * Number(SHANNONS_PER_CKB));
+
+function testRow(id) {
+  const test = db.prepare(`SELECT * FROM tests WHERE id = ?`).get(id);
+  if (!test) throw new HttpError(404, "That test doesn't exist.");
+  return test;
+}
+
+function publicTest(test) {
+  const counts = db
+    .prepare(
+      `SELECT COUNT(*) AS reports, SUM(status = 'paid') AS paid FROM reports WHERE test_id = ?`,
+    )
+    .get(test.id);
+  const owner = db.prepare(`SELECT handle FROM people WHERE id = ?`).get(test.owner_id);
+  return {
+    id: test.id,
+    appName: test.app_name,
+    appUrl: test.app_url,
+    pitch: test.pitch,
+    tasks: JSON.parse(test.tasks),
+    reward: test.reward,
+    slots: test.slots,
+    reports: counts.reports,
+    paid: counts.paid || 0,
+    slotsLeft: Math.max(0, test.slots - counts.reports),
+    isSample: !!test.is_sample,
+    owner: owner?.handle,
+    createdAt: test.created_at,
+  };
+}
+
+function publicReport(r) {
+  const tester = db.prepare(`SELECT handle FROM people WHERE id = ?`).get(r.tester_id);
+  const payout = db
+    .prepare(`SELECT id, payment_hash, settle_ms, amount FROM payouts WHERE report_id = ? AND status = 'paid'`)
+    .get(r.id);
+  return {
+    id: r.id,
+    tester: tester?.handle,
+    answers: JSON.parse(r.answers),
+    confusion: r.confusion,
+    secondsSpent: r.seconds_spent,
+    device: r.device,
+    status: r.status,
+    submittedAt: r.submitted_at,
+    payout: payout || null,
+  };
+}
+
+function publicPayout(p) {
+  if (!p) return null;
+  const tester = db.prepare(`SELECT handle FROM people WHERE id = ?`).get(p.tester_id);
+  const report = p.report_id ? db.prepare(`SELECT test_id FROM reports WHERE id = ?`).get(p.report_id) : null;
+  const test = report ? db.prepare(`SELECT id, app_name FROM tests WHERE id = ?`).get(report.test_id) : null;
+  return {
+    id: p.id,
+    tester: tester?.handle,
+    amount: p.amount,
+    status: p.status,
+    paymentHash: p.payment_hash,
+    invoice: p.invoice,
+    fee: p.fee,
+    settleMs: p.settle_ms,
+    isDemo: !!p.is_demo,
+    test: test ? { id: test.id, appName: test.app_name } : p.is_demo ? { id: SAMPLE.testId, appName: "Sample report" } : null,
+    createdAt: p.created_at,
+    settledAt: p.settled_at,
+    error: p.error,
+  };
+}
+
+// Demo payouts are rate limited so one visitor can't drain the channel.
+const demoHits = new Map();
+function allowDemo(ip) {
+  const t = now();
+  const hits = (demoHits.get(ip) || []).filter((h) => t - h < 3_600_000);
+  if (hits.length && t - hits[hits.length - 1] < 3_000) return false;
+  if (hits.length >= 30) return false;
+  hits.push(t);
+  demoHits.set(ip, hits);
+  return true;
+}
+
+// ---------- API ----------
+
+const api = [];
+const route = (method, pattern, handler) => api.push({ method, pattern, handler });
+
+route("GET", /^\/api\/me$/, (req, res, p) => ({ id: p.id, handle: p.handle }));
+
+route("GET", /^\/api\/overview$/, async () => {
+  const paid = db
+    .prepare(
+      `SELECT COUNT(*) AS n, SUM(is_demo = 0) AS real, SUM(amount) AS total, COUNT(DISTINCT CASE WHEN is_demo = 0 THEN tester_id END) AS testers
+       FROM payouts WHERE status = 'paid'`,
+    )
+    .get();
+  const times = db.prepare(`SELECT settle_ms FROM payouts WHERE status = 'paid' ORDER BY settle_ms`).all();
+  const median = times.length ? times[Math.floor(times.length / 2)].settle_ms : null;
+  const recent = db
+    .prepare(`SELECT * FROM payouts WHERE status = 'paid' ORDER BY settled_at DESC LIMIT 6`)
+    .all()
+    .map(publicPayout);
+  let channel = null;
+  try {
+    channel = await channelState();
+  } catch {
+    channel = null; // nodes offline; the page says so
+  }
+  return {
+    payouts: paid.n,
+    realPayouts: paid.real || 0,
+    testersPaid: paid.testers || 0,
+    totalPaid: paid.total || 0,
+    medianMs: median,
+    channel,
+    sample: {
+      test: publicTest(testRow(SAMPLE.testId)),
+      report: publicReport(db.prepare(`SELECT * FROM reports WHERE id = ?`).get(SAMPLE.reportId)),
+      demoAmount: DEMO_AMOUNT,
+    },
+    recent,
+  };
+});
+
+route("GET", /^\/api\/tests$/, () =>
+  db
+    .prepare(`SELECT * FROM tests WHERE is_sample = 0 ORDER BY created_at DESC LIMIT 50`)
+    .all()
+    .map(publicTest),
+);
+
+route("POST", /^\/api\/tests$/, async (req, res, p) => {
+  const body = await readJson(req);
+  const appName = text(body.appName, "The app name", 2, 60);
+  const appUrl = text(body.appUrl, "The link", 8, 300);
+  if (!/^https?:\/\/[^\s]+\.[^\s]+/.test(appUrl)) throw new HttpError(400, "The link should start with https://");
+  const pitch = text(body.pitch, "The one-line pitch", 5, 200);
+  if (!Array.isArray(body.tasks) || body.tasks.length !== 3) throw new HttpError(400, "Write three tasks.");
+  const tasks = body.tasks.map((t, i) => text(t, `Task ${i + 1}`, 5, 160));
+  const reward = Number(body.reward);
+  if (!(reward >= 1 && reward <= 200)) throw new HttpError(400, "Pay between 1 and 200 CKB per tester.");
+  const slots = Number(body.slots);
+  if (!(Number.isInteger(slots) && slots >= 1 && slots <= 20)) throw new HttpError(400, "Ask for 1 to 20 testers.");
+  const id = randomUUID().slice(0, 8);
+  db.prepare(
+    `INSERT INTO tests (id, owner_id, app_name, app_url, pitch, tasks, reward, slots, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, p.id, appName, appUrl, pitch, JSON.stringify(tasks), ckbToShannons(reward), slots, now());
+  return { id };
+});
+
+route("GET", /^\/api\/tests\/([\w-]+)$/, (req, res, p, [id]) => {
+  const test = testRow(id);
+  const isOwner = test.owner_id === p.id;
+  const out = { test: publicTest(test), isOwner };
+  if (isOwner) {
+    out.reports = db
+      .prepare(`SELECT * FROM reports WHERE test_id = ? ORDER BY submitted_at DESC`)
+      .all(id)
+      .map(publicReport);
+  } else {
+    const mine = db.prepare(`SELECT * FROM reports WHERE test_id = ? AND tester_id = ?`).get(id, p.id);
+    out.myReport = mine ? publicReport(mine) : null;
+    out.startedAt = db.prepare(`SELECT started_at FROM starts WHERE test_id = ? AND tester_id = ?`).get(id, p.id)?.started_at || null;
+  }
+  return out;
+});
+
+route("POST", /^\/api\/tests\/([\w-]+)\/start$/, (req, res, p, [id]) => {
+  const test = testRow(id);
+  if (test.owner_id === p.id) throw new HttpError(400, "You can't test your own app.");
+  db.prepare(`INSERT OR IGNORE INTO starts (test_id, tester_id, started_at) VALUES (?, ?, ?)`).run(id, p.id, now());
+  return { startedAt: db.prepare(`SELECT started_at FROM starts WHERE test_id = ? AND tester_id = ?`).get(id, p.id).started_at };
+});
+
+route("POST", /^\/api\/tests\/([\w-]+)\/report$/, async (req, res, p, [id]) => {
+  const test = testRow(id);
+  if (test.is_sample) throw new HttpError(400, "That's the sample test. Pick a real one from the list.");
+  if (test.owner_id === p.id) throw new HttpError(400, "You can't test your own app.");
+  if (db.prepare(`SELECT 1 FROM reports WHERE test_id = ? AND tester_id = ?`).get(id, p.id)) {
+    throw new HttpError(400, "You've already sent a report for this test.");
+  }
+  if (publicTest(test).slotsLeft <= 0) throw new HttpError(400, "This test is full.");
+  const body = await readJson(req);
+  if (!Array.isArray(body.answers) || body.answers.length !== 3) throw new HttpError(400, "Answer all three tasks.");
+  const answers = body.answers.map((a, i) => text(a, `Your answer to task ${i + 1}`, 2, 1000));
+  const confusion = text(body.confusion, "The thing that confused you", 5, 1000);
+  const device = text(body.device || "unknown device", "Device", 1, 80);
+  const started = db.prepare(`SELECT started_at FROM starts WHERE test_id = ? AND tester_id = ?`).get(id, p.id);
+  const startedAt = started?.started_at || now();
+  const reportId = randomUUID();
+  db.prepare(
+    `INSERT INTO reports (id, test_id, tester_id, answers, confusion, started_at, submitted_at, seconds_spent, device)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(reportId, id, p.id, JSON.stringify(answers), confusion, startedAt, now(), Math.round((now() - startedAt) / 1000), device);
+  return publicReport(db.prepare(`SELECT * FROM reports WHERE id = ?`).get(reportId));
+});
+
+route("POST", /^\/api\/reports\/([\w-]+)\/(approve|decline)$/, async (req, res, p, [id, action]) => {
+  const report = db.prepare(`SELECT * FROM reports WHERE id = ?`).get(id);
+  if (!report) throw new HttpError(404, "That report doesn't exist.");
+  const test = testRow(report.test_id);
+  if (test.owner_id !== p.id) throw new HttpError(403, "Only the person who posted this test can do that.");
+  if (report.status !== "waiting") throw new HttpError(400, `This report is already ${report.status}.`);
+  if (action === "decline") {
+    db.prepare(`UPDATE reports SET status = 'declined' WHERE id = ?`).run(id);
+    return { status: "declined" };
+  }
+  const payout = await payTester({
+    testerId: report.tester_id,
+    reportId: report.id,
+    amount: test.reward,
+    description: `Two Cents: ${test.app_name}`,
+  });
+  return { payout: publicPayout(payout), channel: await channelState() };
+});
+
+route("POST", /^\/api\/demo\/pay$/, async (req, res) => {
+  const ip = req.headers["x-forwarded-for"]?.split(",")[0].trim() || req.socket.remoteAddress;
+  if (!allowDemo(ip)) throw new HttpError(429, "Easy there. Try again in a few seconds.");
+  const before = await channelState();
+  const payout = await payTester({
+    testerId: SAMPLE.testerId,
+    amount: DEMO_AMOUNT,
+    description: "Two Cents demo: sample report",
+    isDemo: true,
+  });
+  return { payout: publicPayout(payout), before, after: await channelState() };
+});
+
+route("GET", /^\/api\/wallet$/, (req, res, p) => {
+  const payouts = db
+    .prepare(`SELECT * FROM payouts WHERE tester_id = ? AND status = 'paid' ORDER BY settled_at DESC`)
+    .all(p.id)
+    .map(publicPayout);
+  const waiting = db
+    .prepare(
+      `SELECT r.id, t.app_name, t.reward, r.submitted_at FROM reports r JOIN tests t ON t.id = r.test_id
+       WHERE r.tester_id = ? AND r.status = 'waiting' ORDER BY r.submitted_at DESC`,
+    )
+    .all(p.id);
+  const mine = db.prepare(`SELECT * FROM tests WHERE owner_id = ? ORDER BY created_at DESC`).all(p.id).map(publicTest);
+  return {
+    handle: p.handle,
+    balance: payouts.reduce((sum, x) => sum + x.amount, 0),
+    payouts,
+    waiting,
+    myTests: mine,
+  };
+});
+
+route("GET", /^\/api\/payouts\/([\w-]+)$/, async (req, res, p, [id]) => {
+  const payout = getPayout(id);
+  if (!payout) throw new HttpError(404, "That payout doesn't exist.");
+  return { payout: publicPayout(payout), channel: await channelState().catch(() => null) };
+});
+
+route("GET", /^\/api\/health$/, async () => {
+  const [a, b] = await Promise.all([payer.nodeInfo(), wallet.nodeInfo()]);
+  return { payer: a.version, wallet: b.version, channel: await channelState() };
+});
+
+// ---------- server ----------
+
+async function serveFile(res, file) {
+  const path = normalize(join(PUBLIC_DIR, file));
+  if (!path.startsWith(PUBLIC_DIR)) throw new HttpError(404, "Not found");
+  const body = await readFile(path).catch(() => null);
+  if (!body) throw new HttpError(404, "Not found");
+  const type = MIME[extname(path)] || "application/octet-stream";
+  res.writeHead(200, {
+    "content-type": type,
+    "cache-control": type.startsWith("text/html") ? "no-cache" : "public, max-age=300",
+  });
+  res.end(body);
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, "http://localhost");
+  try {
+    if (url.pathname.startsWith("/api/")) {
+      const person = me(req, res);
+      for (const r of api) {
+        const match = r.method === req.method && url.pathname.match(r.pattern);
+        if (match) return send(res, 200, await r.handler(req, res, person, match.slice(1)));
+      }
+      throw new HttpError(404, "Unknown API route");
+    }
+    if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "Method not allowed");
+    const page = PAGES.find(([re]) => re.test(url.pathname));
+    if (page) {
+      me(req, res); // give every visitor an id on their first page view
+      return await serveFile(res, page[1]);
+    }
+    return await serveFile(res, url.pathname.slice(1));
+  } catch (err) {
+    const status = err.status || 500;
+    if (status === 500) console.error(err);
+    if (url.pathname.startsWith("/api/")) {
+      const message =
+        status === 500 && /fetch failed|ECONNREFUSED/.test(String(err.cause || err.message))
+          ? "The Fiber nodes are offline right now."
+          : err.message;
+      return send(res, status, { error: message });
+    }
+    res.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
+    res.end(status === 404 ? "Not found" : "Something went wrong");
+  }
+});
+
+server.listen(PORT, () => console.log(`Two Cents on http://127.0.0.1:${PORT}`));

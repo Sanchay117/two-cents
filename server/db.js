@@ -1,0 +1,75 @@
+// SQLite storage, using Node's built-in node:sqlite (no native install step).
+import { mkdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { DATA_DIR } from "./config.js";
+
+mkdirSync(DATA_DIR, { recursive: true });
+export const db = new DatabaseSync(process.env.DB_PATH || `${DATA_DIR}two-cents.db`);
+
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  PRAGMA foreign_keys = ON;
+
+  -- One row per browser. No sign-up: a random id in a cookie.
+  CREATE TABLE IF NOT EXISTS people (
+    id          TEXT PRIMARY KEY,
+    handle      TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
+  );
+
+  -- A test a founder posts: their app, three tasks, and what each tester earns.
+  CREATE TABLE IF NOT EXISTS tests (
+    id          TEXT PRIMARY KEY,
+    owner_id    TEXT NOT NULL REFERENCES people(id),
+    app_name    TEXT NOT NULL,
+    app_url     TEXT NOT NULL,
+    pitch       TEXT NOT NULL,
+    tasks       TEXT NOT NULL,          -- JSON array of 3 strings
+    reward      INTEGER NOT NULL,       -- per tester, in shannons
+    slots       INTEGER NOT NULL,
+    is_sample   INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL
+  );
+
+  -- What a tester sends back after trying the app.
+  CREATE TABLE IF NOT EXISTS reports (
+    id            TEXT PRIMARY KEY,
+    test_id       TEXT NOT NULL REFERENCES tests(id),
+    tester_id     TEXT NOT NULL REFERENCES people(id),
+    answers       TEXT NOT NULL,        -- JSON array, one answer per task
+    confusion     TEXT NOT NULL,        -- the one thing that confused or broke
+    started_at    INTEGER NOT NULL,
+    submitted_at  INTEGER NOT NULL,
+    seconds_spent INTEGER NOT NULL,
+    device        TEXT NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'waiting',  -- waiting | paid | declined
+    UNIQUE (test_id, tester_id)
+  );
+
+  -- Every Fiber payment Two Cents makes to a tester.
+  CREATE TABLE IF NOT EXISTS payouts (
+    id            TEXT PRIMARY KEY,
+    report_id     TEXT REFERENCES reports(id),
+    tester_id     TEXT NOT NULL REFERENCES people(id),
+    amount        INTEGER NOT NULL,     -- shannons
+    invoice       TEXT,
+    payment_hash  TEXT,
+    status        TEXT NOT NULL,        -- pending | paid | failed
+    fee           INTEGER NOT NULL DEFAULT 0,
+    settle_ms     INTEGER,              -- send_payment until Fiber says Success
+    error         TEXT,
+    is_demo       INTEGER NOT NULL DEFAULT 0,
+    created_at    INTEGER NOT NULL,
+    settled_at    INTEGER
+  );
+
+  -- When a test was opened, so we can time the attempt honestly.
+  CREATE TABLE IF NOT EXISTS starts (
+    test_id     TEXT NOT NULL REFERENCES tests(id),
+    tester_id   TEXT NOT NULL REFERENCES people(id),
+    started_at  INTEGER NOT NULL,
+    PRIMARY KEY (test_id, tester_id)
+  );
+`);
+
+export const now = () => Date.now();
