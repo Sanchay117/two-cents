@@ -130,3 +130,8 @@ export const HOST = process.env.HOST || undefined;
 // rate limit then reads the visitor's address from the last X-Forwarded-For
 // entry, the one the proxy added.
 export const TRUST_PROXY = process.env.TRUST_PROXY === "1";
+
+// How long a payout or withdrawal request waits for Fiber to settle before
+// answering "still settling". The payment carries on, and is checked every
+// 5 seconds until Fiber says how it ended. The tests shorten it.
+export const SETTLE_WAIT_MS = Number(process.env.SETTLE_WAIT_MS || 30_000);

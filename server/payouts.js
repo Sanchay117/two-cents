@@ -8,7 +8,7 @@
 // 3. We poll the payer node until Fiber reports Success, and record how long
 //    it took, the payment hash and the fee.
 import { randomUUID } from "node:crypto";
-import { ASSETS, CURRENCY, NODES, PAYOUT_ASSET } from "./config.js";
+import { ASSETS, CURRENCY, NODES, PAYOUT_ASSET, SETTLE_WAIT_MS } from "./config.js";
 import { db, now, owedToPeople } from "./db.js";
 import { big, fiberClient, hex, sameScript } from "./fiber.js";
 
@@ -65,7 +65,7 @@ async function pay({ testerId, reportId, amount, asset, description, isDemo }) {
     const started = performance.now();
     let payment = await payer.sendPayment({ invoice });
     while (payment.status === "Created" || payment.status === "Inflight") {
-      if (performance.now() - started > 30_000) {
+      if (performance.now() - started > SETTLE_WAIT_MS) {
         // Slow isn't failed: Fiber may still settle it. It stays pending, and
         // watch() records the result when Fiber reports one.
         watch(id);
@@ -198,7 +198,7 @@ export function recycle(asset) {
       const started = performance.now();
       let payment = await wallet.sendPayment({ invoice });
       while (payment.status === "Created" || payment.status === "Inflight") {
-        if (performance.now() - started > 30_000) throw new Error("Did not settle within 30 seconds.");
+        if (performance.now() - started > SETTLE_WAIT_MS) throw new Error(`Did not settle within ${SETTLE_WAIT_MS / 1000} seconds.`);
         await sleep(10);
         payment = await wallet.getPayment(paymentHash);
       }

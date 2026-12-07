@@ -1,0 +1,386 @@
+// End-to-end checks of the rules that move money:
+//
+//   npm test
+//
+// Each check runs the real server (server/index.js) with its own database,
+// against a fake pair of Fiber nodes defined below. The fake keeps one CKB
+// channel between the payer and wallet nodes and moves money across it the
+// way fnn does, so balances and recycling can be checked to the shannon. No
+// real nodes, funding or network are needed.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const CKB = 100_000_000; // shannons
+const hex = (n) => `0x${BigInt(n).toString(16)}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- a fake pair of Fiber nodes ----------
+//
+// Answers the JSON-RPC calls Two Cents makes, at /payer and /wallet. Invoices
+// made with testerInvoice() stand for ones from a tester's own node; paying
+// one costs 0.1% in routing fees, like the public hops on the way out.
+// nextPayment({ slow: ms }) or nextPayment({ fail: "why" }) sets how the next
+// payment goes; otherwise it settles at once.
+function fakeFiber() {
+  const pubkeys = { payer: `02${"a".repeat(64)}`, wallet: `03${"b".repeat(64)}`, tester: `02${"c".repeat(64)}` };
+  const channel = { payer: 2_000 * CKB, wallet: 0 }; // the two sides of the channel
+  const invoices = new Map(); // invoice address -> { node, amount, parsed }
+  const payments = new Map(); // payment hash -> what get_payment returns
+  const plans = []; // how the next payments go
+  const sent = []; // every payment that settled: { from, to, amount, fee }
+
+  function newInvoice(node, { amount, currency = "Fibt", timestamp = Date.now(), expiry = 3600, payee = pubkeys[node] }) {
+    const paymentHash = `0x${randomBytes(32).toString("hex")}`;
+    const address = `${currency.toLowerCase()}1${paymentHash.slice(2)}`;
+    const parsed = {
+      currency,
+      amount: hex(amount),
+      data: {
+        timestamp: hex(timestamp),
+        payment_hash: paymentHash,
+        attrs: [{ expiry_time: hex(expiry) }, { payee_public_key: payee }],
+      },
+    };
+    invoices.set(address, { node, amount, parsed });
+    return { invoice_address: address, invoice: parsed };
+  }
+
+  function sendPayment(from, { invoice, dry_run: dryRun, max_fee_amount: maxFee }) {
+    const inv = invoices.get(invoice);
+    if (!inv) throw new Error("Invalid invoice");
+    const fee = inv.node === "tester" ? Math.ceil(inv.amount / 1000) : 0;
+    if (maxFee !== undefined && fee > Number(BigInt(maxFee))) throw new Error("Failed to build route: fee over max_fee_amount");
+    if (channel[from] < inv.amount + fee) {
+      throw new Error(`Failed to build route: max outbound liquidity ${channel[from]} is insufficient`);
+    }
+    const hash = inv.parsed.data.payment_hash;
+    if (dryRun) return { payment_hash: hash, status: "Created", fee: hex(fee) };
+
+    const payment = { payment_hash: hash, status: "Inflight", fee: hex(fee) };
+    payments.set(hash, payment);
+    const settle = () => {
+      // Whichever node pays, the other side of the channel between them gains it.
+      channel[from] -= inv.amount + fee;
+      channel[from === "payer" ? "wallet" : "payer"] += inv.amount + fee;
+      payment.status = "Success";
+      sent.push({ from, to: inv.node, amount: inv.amount, fee });
+    };
+    const plan = plans.shift() || {};
+    if (plan.fail) Object.assign(payment, { status: "Failed", failed_error: plan.fail });
+    else if (plan.slow) setTimeout(settle, plan.slow);
+    else settle();
+    return { ...payment };
+  }
+
+  const methods = {
+    node_info: (node) => ({ pubkey: pubkeys[node], version: "fake" }),
+    new_invoice: (node, p) => newInvoice(node, { amount: Number(BigInt(p.amount)), currency: p.currency }),
+    parse_invoice: (node, p) => {
+      const inv = invoices.get(p.invoice);
+      if (!inv) throw new Error("Invalid invoice");
+      return { invoice: inv.parsed };
+    },
+    send_payment: (node, p) => sendPayment(node, p),
+    get_payment: (node, p) => {
+      if (!payments.has(p.payment_hash)) throw new Error("Payment session not found");
+      return { ...payments.get(p.payment_hash) };
+    },
+    list_channels: () => ({
+      channels: [
+        {
+          channel_id: `0x${"d".repeat(64)}`,
+          state: { state_name: "ChannelReady" },
+          channel_outpoint: `0x${"e".repeat(64)}00000000`,
+          local_balance: hex(channel.payer),
+          remote_balance: hex(channel.wallet),
+          is_public: false,
+          funding_udt_type_script: null,
+        },
+      ],
+    }),
+  };
+
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString());
+    let reply;
+    try {
+      if (!methods[method]) throw new Error(`The fake has no ${method}`);
+      reply = { jsonrpc: "2.0", id, result: methods[method](req.url.slice(1), params[0] || {}) };
+    } catch (err) {
+      reply = { jsonrpc: "2.0", id, error: { code: -32000, message: err.message } };
+    }
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(reply));
+  });
+
+  return {
+    pubkeys,
+    channel,
+    sent,
+    testerInvoice: ({ amount, currency = "Fibt", payee = pubkeys.tester, expired = false }) =>
+      newInvoice("tester", { amount, currency, payee, timestamp: expired ? Date.now() - 2 * 3_600_000 : Date.now() })
+        .invoice_address,
+    nextPayment: (plan) => plans.push(plan),
+    listen: () =>
+      new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}`))),
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+// ---------- the app, started for real ----------
+
+const running = [];
+after(async () => {
+  for (const app of running) await app.stop();
+});
+
+const freePort = () =>
+  new Promise((resolve) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+
+async function startApp(env = {}) {
+  const fiber = fakeFiber();
+  const fiberUrl = await fiber.listen();
+  const port = await freePort();
+  const dataDir = mkdtempSync(join(tmpdir(), "two-cents-test-"));
+  const child = spawn(process.execPath, ["server/index.js"], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      DATA_DIR: `${dataDir}/`,
+      FIBER_PAYER_RPC: `${fiberUrl}/payer`,
+      FIBER_WALLET_RPC: `${fiberUrl}/wallet`,
+      // As if behind our proxy, so each test visitor can come from its own address.
+      TRUST_PROXY: "1",
+      ...env,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let log = "";
+  child.stdout.on("data", (d) => (log += d));
+  child.stderr.on("data", (d) => (log += d));
+
+  const base = `http://127.0.0.1:${port}`;
+  for (let tries = 0; !(await fetch(`${base}/favicon.svg`).then((r) => r.ok, () => false)); tries++) {
+    if (tries > 200 || child.exitCode !== null) throw new Error(`The app didn't start:\n${log}`);
+    await sleep(25);
+  }
+
+  let visitors = 0;
+  const app = {
+    base,
+    fiber,
+    // A browser with its own cookie, coming from its own address.
+    visitor: (options) => {
+      const n = ++visitors;
+      return visitor(base, `10.${(n >> 16) & 255}.${(n >> 8) & 255}.${n & 255}`, options);
+    },
+    stop: async () => {
+      if (child.exitCode === null) {
+        child.kill();
+        await new Promise((resolve) => child.once("exit", resolve));
+      }
+      await fiber.close();
+      rmSync(dataDir, { recursive: true, force: true });
+    },
+  };
+  running.push(app);
+  return app;
+}
+
+// Most checks share one app; the ones that need their own settings start their own.
+let sharedApp;
+const shared = async () => (sharedApp ??= await startApp());
+
+function visitor(base, ip, { https = false } = {}) {
+  let cookie = "";
+  async function call(method, path, body, headers = {}) {
+    const all = {
+      "x-forwarded-for": ip,
+      "x-forwarded-proto": https ? "https" : undefined,
+      cookie: cookie || undefined,
+      "content-type": body ? "application/json" : undefined,
+      origin: body ? base : undefined, // a browser says which page sent a POST
+      ...headers,
+    };
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)),
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const setCookie = res.headers.get("set-cookie");
+    if (setCookie) cookie = setCookie.split(";")[0];
+    return { status: res.status, body: await res.json().catch(() => null), setCookie };
+  }
+  return {
+    ip,
+    get cookie() {
+      return cookie;
+    },
+    set cookie(value) {
+      cookie = value;
+    },
+    get: (path, headers) => call("GET", path, undefined, headers),
+    post: (path, body = {}, headers) => call("POST", path, body, headers),
+  };
+}
+
+// ---------- shared steps ----------
+
+const TEST = {
+  appName: "Probe app",
+  appUrl: "https://example.org",
+  pitch: "A small app to try.",
+  tasks: ["Open the app", "Find the menu", "Sign out again"],
+  reward: 5,
+  slots: 3,
+};
+const REPORT = {
+  answers: ["Opened it", "Found it", "Signed out"],
+  confusion: "The menu icon looks like a search box.",
+  device: "test",
+};
+
+async function postTest(founder, fields = {}) {
+  const r = await founder.post("/api/tests", { ...TEST, ...fields });
+  assert.equal(r.status, 200, r.body?.error);
+  return r.body.id;
+}
+
+const sendReport = (tester, testId) => tester.post(`/api/tests/${testId}/report`, REPORT);
+
+const balance = async (v) => (await v.get("/api/wallet")).body.balances.CKB ?? 0;
+
+async function waitFor(check, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return;
+    await sleep(100);
+  }
+  assert.fail(`Still not true after ${ms} ms`);
+}
+
+// ---------- payouts ----------
+
+test("a report is paid once, even when it's approved twice at the same moment", async () => {
+  const app = await shared();
+  const founder = app.visitor();
+  const tester = app.visitor();
+  const report = await sendReport(tester, await postTest(founder));
+  assert.equal(report.status, 200, report.body?.error);
+
+  const sentBefore = app.fiber.sent.length;
+  const approvals = await Promise.all([1, 2].map(() => founder.post(`/api/reports/${report.body.id}/approve`)));
+  assert.deepEqual(approvals.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(app.fiber.sent.length - sentBefore, 1);
+  assert.equal(await balance(tester), 5 * CKB);
+});
+
+test("a failed payment leaves the report waiting, and approving it again pays it", async () => {
+  const app = await shared();
+  const founder = app.visitor();
+  const tester = app.visitor();
+  const testId = await postTest(founder);
+  const report = (await sendReport(tester, testId)).body;
+
+  app.fiber.nextPayment({ fail: "Payment failed: no route" });
+  assert.notEqual((await founder.post(`/api/reports/${report.id}/approve`)).status, 200);
+  assert.equal(await balance(tester), 0);
+  assert.equal((await founder.get(`/api/tests/${testId}`)).body.reports[0].status, "waiting");
+
+  assert.equal((await founder.post(`/api/reports/${report.id}/approve`)).status, 200);
+  assert.equal(await balance(tester), 5 * CKB);
+});
+
+test("a payment still settling after the wait stays pending, then shows as paid", async () => {
+  const app = await startApp({ SETTLE_WAIT_MS: "200" });
+  const founder = app.visitor();
+  const tester = app.visitor();
+  const report = (await sendReport(tester, await postTest(founder))).body;
+
+  app.fiber.nextPayment({ slow: 1_000 });
+  assert.equal((await founder.post(`/api/reports/${report.id}/approve`)).status, 504);
+  const again = await founder.post(`/api/reports/${report.id}/approve`);
+  assert.equal(again.status, 409);
+  assert.match(again.body.error, /still settling/);
+  // Pending payments are checked every 5 seconds.
+  await waitFor(async () => (await balance(tester)) === 5 * CKB, 8_000);
+});
+
+test("the demo button pays one address at most every few seconds", async () => {
+  const app = await shared();
+  const v = app.visitor();
+  assert.equal((await v.post("/api/demo/pay")).status, 200);
+  assert.equal((await v.post("/api/demo/pay")).status, 429);
+});
+
+// ---------- withdrawals ----------
+
+test("withdrawing: refusals in plain words, then a payment whose fee comes off the balance", async () => {
+  const app = await shared();
+  const { fiber } = app;
+  const tester = app.visitor();
+  const check = (invoice) => tester.post("/api/withdraw/check", { invoice });
+
+  assert.match((await check(fiber.testerInvoice({ amount: CKB }))).body.error, /nothing to withdraw/);
+  // Sample tests pay 2 CKB as soon as the report is sent.
+  assert.equal((await sendReport(tester, "sample-docs")).status, 200);
+  assert.equal(await balance(tester), 2 * CKB);
+
+  const refusals = [
+    [{ amount: 2 * CKB }, /make it for 1\.99004975 CKB or less/],
+    [{ amount: CKB, currency: "Fibb" }, /main network/],
+    [{ amount: CKB, expired: true }, /expired/],
+    [{ amount: CKB, payee: fiber.pubkeys.wallet }, /own nodes/],
+  ];
+  for (const [invoice, message] of refusals) {
+    const r = await check(fiber.testerInvoice(invoice));
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, message);
+  }
+  assert.match((await check("fibt1notreal")).body.error, /isn't a Fiber invoice Two Cents can read/);
+
+  const invoice = fiber.testerInvoice({ amount: CKB });
+  const plan = await check(invoice);
+  assert.equal(plan.status, 200, plan.body?.error);
+  assert.equal(plan.body.fee, CKB / 1000);
+  const sent = await tester.post("/api/withdraw", { invoice });
+  assert.equal(sent.status, 200, sent.body?.error);
+  assert.equal(sent.body.withdrawal.status, "paid");
+  assert.equal(await balance(tester), 2 * CKB - CKB - CKB / 1000);
+  assert.equal((await check(invoice)).status, 409); // an invoice is paid once
+});
+
+// ---------- recycling ----------
+
+test("recycling pays demo money back to the payer and leaves what real people earned", async () => {
+  // At 1 CKB instead of 200. The first check runs 5 seconds after the start.
+  const app = await startApp({ RECYCLE_AT: "1" });
+  const { fiber } = app;
+  // 2 CKB each to the made-up sample tester: owed to nobody.
+  for (let i = 0; i < 3; i++) assert.equal((await app.visitor().post("/api/demo/pay")).status, 200);
+  // 2 CKB to a real visitor: theirs.
+  const tester = app.visitor();
+  assert.equal((await sendReport(tester, "sample-docs")).status, 200);
+  assert.equal(fiber.channel.wallet, 8 * CKB);
+
+  await waitFor(() => fiber.sent.some((p) => p.from === "wallet" && p.to === "payer"), 8_000);
+  assert.equal(fiber.channel.wallet, 2 * CKB);
+  assert.equal(await balance(tester), 2 * CKB);
+});

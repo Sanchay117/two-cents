@@ -16,6 +16,7 @@
     "fiber:status": "node scripts/status.mjs",
     "dev": "node --watch server/index.js",
     "start": "node server/index.js",
+    "test": "node --test test/*.test.js",
     "fiber:test-payment": "node scripts/test-payment.mjs"
   },
   "dependencies": {

@@ -80,6 +80,12 @@ npm start
 
 Open <http://127.0.0.1:4317>. `npm run fiber:status` shows each node's balance, peers and channels.
 
+```bash
+npm test
+```
+
+Runs the server against a fake pair of Fiber nodes and checks the rules that move money: a report is paid once, a slow payment stays pending, withdrawals refuse bad invoices and take only the fees charged, and recycling leaves what real people earned. It needs no nodes or funding.
+
 `.fiber/` holds the nodes' private keys. It is in `.gitignore`; never commit it.
 
 ## Put it on a server
@@ -175,5 +181,6 @@ Demo payouts go to made-up sample testers, so that money is owed to nobody. Ever
 | `public/` | Pages, CSS and browser JS. No framework, no build step. |
 | `scripts/` | Download, set up, start and fund the Fiber nodes |
 | `deploy/` | Put it on an Ubuntu server: setup, push, systemd services, Caddy |
+| `test/app.test.js` | `npm test`: the real server against a fake pair of Fiber nodes |
 
-Settings, all optional: `PORT` (4317), `HOST` (`127.0.0.1` on a server, so only the proxy can reach the app; every interface by default), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `TRUST_PROXY` (`1` only behind your own reverse proxy, so the demo rate limit sees visitors' real addresses), `RECYCLE_AT` (when to pay demo money back to the payer, in whole tokens of the payout currency; 200 CKB by default), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `FIBER_HUB_PUBKEY` (the public node withdrawals leave through; CkbaNode-1 by default), `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.
+Settings, all optional: `PORT` (4317), `HOST` (`127.0.0.1` on a server, so only the proxy can reach the app; every interface by default), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `TRUST_PROXY` (`1` only behind your own reverse proxy, so the demo rate limit sees visitors' real addresses), `RECYCLE_AT` (when to pay demo money back to the payer, in whole tokens of the payout currency; 200 CKB by default), `SETTLE_WAIT_MS` (how long a request waits for a payment before saying it's still settling; 30000), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `FIBER_HUB_PUBKEY` (the public node withdrawals leave through; CkbaNode-1 by default), `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.

@@ -9,7 +9,7 @@
 // Their node needs a channel with room to receive the amount, for example
 // one with CkbaNode-1 or CkbaNode-2, the public nodes in Fiber's docs.
 import { randomUUID } from "node:crypto";
-import { ASSETS, CURRENCY } from "./config.js";
+import { ASSETS, CURRENCY, SETTLE_WAIT_MS } from "./config.js";
 import { balanceOf, db, now } from "./db.js";
 import { big, hex, invoiceAttr, scriptMolecule } from "./fiber.js";
 import { payer, serial, wallet } from "./payouts.js";
@@ -161,7 +161,7 @@ export function withdraw(personId, pasted) {
       const started = performance.now();
       let payment = await wallet.sendPayment({ invoice: c.invoice, max_fee_amount: hex(c.cap) });
       while (payment.status === "Created" || payment.status === "Inflight") {
-        if (performance.now() - started > 30_000) {
+        if (performance.now() - started > SETTLE_WAIT_MS) {
           // Slow isn't failed. It stays pending, its amount held back, until Fiber says how it ended.
           watch(id);
           throw refuse(504, "Your withdrawal is taking longer than usual. It will show as sent once Fiber confirms it.");
