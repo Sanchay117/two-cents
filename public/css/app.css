@@ -59,10 +59,10 @@ a:hover { color: var(--ink-strong); }
 
 /* ---------- type ---------- */
 h1, h2, h3 { font-family: var(--display); color: var(--ink-strong); font-weight: 500; margin: 0; }
-h1 { font-size: clamp(2.6rem, 6.2vw, 5.1rem); line-height: 0.98; letter-spacing: -0.025em; }
+h1 { font-size: clamp(2.6rem, 6.2vw, 5.1rem); line-height: 1.1; letter-spacing: -0.025em; }
 h1 em, h2 em { font-style: italic; color: var(--ink); }
-h2 { font-size: clamp(1.9rem, 3.6vw, 2.9rem); line-height: 1.04; letter-spacing: -0.02em; }
-h3 { font-size: 1.35rem; line-height: 1.15; }
+h2 { font-size: clamp(1.9rem, 3.6vw, 2.9rem); line-height: 1.14; letter-spacing: -0.02em; }
+h3 { font-size: 1.35rem; line-height: 1.2; }
 .eyebrow { font: 500 0.75rem/1.2 var(--mono); text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink); }
 .lede { font-size: 1.15rem; line-height: 1.55; color: var(--text); max-width: 34em; }
 
