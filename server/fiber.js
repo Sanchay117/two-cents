@@ -31,9 +31,13 @@ export function fiberClient(rpcUrl) {
     call,
     nodeInfo: () => call("node_info", undefined),
     listPeers: () => call("list_peers", undefined),
+    // By multiaddr, or by pubkey for a node the local graph already knows.
     connectPeer: (address) => call("connect_peer", { address }),
+    connectPubkey: (pubkey) => call("connect_peer", { pubkey }),
+    parseInvoice: (invoice) => call("parse_invoice", { invoice }),
     listChannels: (params = {}) => call("list_channels", params),
     openChannel: (params) => call("open_channel", params),
+    updateChannel: (params) => call("update_channel", params),
     newInvoice: (params) => call("new_invoice", params),
     getInvoice: (paymentHash) => call("get_invoice", { payment_hash: paymentHash }),
     sendPayment: (params) => call("send_payment", params),
@@ -64,6 +68,37 @@ export const big = (h) => (h === undefined || h === null ? 0n : BigInt(h));
 // CKB channel, so two nulls match too.
 export const sameScript = (a, b) =>
   (!a && !b) || (!!a && !!b && a.code_hash === b.code_hash && a.hash_type === b.hash_type && a.args === b.args);
+
+// A parsed invoice carries its token as the molecule encoding of the type
+// script (the "udt_script" attribute), so this encodes ours the same way to
+// compare them. A Script is a molecule table: total size, three field
+// offsets, then code_hash (32 bytes), hash_type (1 byte) and args (a 4-byte
+// length followed by the bytes). Every number is a little-endian u32.
+const HASH_TYPES = { data: 0, type: 1, data1: 2, data2: 4 };
+export function scriptMolecule(script) {
+  const codeHash = Buffer.from(script.code_hash.replace(/^0x/, ""), "hex");
+  const args = Buffer.from(script.args.replace(/^0x/, ""), "hex");
+  const u32 = (n) => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE(n);
+    return b;
+  };
+  const header = 4 + 3 * 4;
+  const argsField = Buffer.concat([u32(args.length), args]);
+  const total = header + 32 + 1 + argsField.length;
+  return `0x${Buffer.concat([
+    u32(total),
+    u32(header),
+    u32(header + 32),
+    u32(header + 33),
+    codeHash,
+    Buffer.from([HASH_TYPES[script.hash_type]]),
+    argsField,
+  ]).toString("hex")}`;
+}
+
+// One attribute of a parsed invoice, e.g. invoiceAttr(parsed, "expiry_time").
+export const invoiceAttr = (parsed, key) => parsed.data.attrs.find((a) => key in a)?.[key];
 
 // 1 CKB = 100,000,000 shannons.
 export const SHANNONS_PER_CKB = 100_000_000n;

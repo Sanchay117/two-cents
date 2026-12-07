@@ -19,12 +19,13 @@ Real, on CKB testnet:
 - Two Fiber nodes (`fnn` v0.11.0-rc1, the official release build): a payer node and a wallet node, joined by a private channel that was opened on chain once.
 - Every payout is a Fiber payment. The wallet node makes an invoice, the payer node pays it, and the server waits for Fiber to report success. On one machine, payouts have settled in 15 to 19 ms with a fee of 0.
 - Payouts in a token work too. Started with `PAYOUT_ASSET=cWBTC`, the app paid testers in cWBTC (a test token from Fiber's own guide) over a channel funded with it, in 16 to 18 ms.
+- Withdrawals to your own Fiber node. Testers' earnings sit in the wallet node until they paste an invoice from their own testnet node on `/wallet`. The payment crosses the public network through CkbaNode-1, a public node from [Fiber's guide](https://github.com/nervosnetwork/fiber/blob/develop/docs/public-nodes.md). On Dec 7 a test visitor withdrew 1.5 CKB to an invoice made on CkbaNode-2, a node we don't run: it arrived in 1,065 ms with 0.0015 CKB in fees.
 
 Not yet:
 
 - Real money. Payouts are testnet CKB, which has no cash value.
 - Founders paying in. On testnet every payout comes from Two Cents' own channel.
-- Withdrawals. Testers' earnings sit in the wallet node, with each person's share kept in the database, so for now Two Cents holds them.
+- Withdrawing without running a node. Until you withdraw, Two Cents holds your earnings.
 - Dollar payouts. Paying in RUSD, a dollar stablecoin, uses the same code as cWBTC, but testnet RUSD can't be had right now: the Stable++ faucet's claims fail, and minting RUSD on testnet needs about 110,000 CKB of collateral. See [Paying in a token](#paying-in-a-token).
 - Fiber's Hosted LSP, which would let testers keep their own keys on their phone.
 - Accounts. A visitor is a random name in a cookie. Abuse limits are light: reports that took under a minute, repeat themselves or copy another report are flagged for the founder, a tester gets at most 50 CKB (or 5 RUSD) per test, a test takes at most 10 testers, and demo payouts are rate limited per IP.
@@ -47,7 +48,7 @@ This downloads `fnn` v0.11.0-rc1 for your computer into `.fiber/bin` and checks 
 npm run fiber:setup
 ```
 
-This makes a key for each node, prints two testnet addresses, and adds cWBTC to each node's list of accepted tokens. Fund both at <https://faucet.nervos.org/>. The payer needs a bit over 3,000 CKB to open the channel, and the wallet node puts in about 100 CKB of its own.
+This makes a key for each node, prints two testnet addresses, and adds cWBTC to each node's list of accepted tokens. Fund both at <https://faucet.nervos.org/>. The payer needs a bit over 4,000 CKB for its two channels (3,000 to the wallet node, 1,000 to the hub below), and the wallet node puts in about 100 CKB of its own.
 
 ```bash
 npm run fiber:start
@@ -60,6 +61,12 @@ npm run fiber:channel
 ```
 
 This opens a 3,000 CKB channel from the payer to the wallet node and waits until it's ready, usually a minute or two. Pass another amount with `npm run fiber:channel -- 1000`.
+
+```bash
+npm run fiber:hub
+```
+
+Needed only for withdrawals. This opens a 1,000 CKB public channel from the payer to CkbaNode-1 and sets the payer's forwarding fee on it to 0. CkbaNode-1 accepts a channel of 499 CKB or more and adds about 250 CKB of its own.
 
 ```bash
 npm run fiber:test-payment
@@ -111,6 +118,20 @@ browser --HTTP--> server (node:http, SQLite)
 
 Payouts run one at a time, and a report is paid once: a second approval (another tab, a double click) is refused, and the database allows one pending or paid payout per report. A payment still in flight after 30 seconds stays pending until Fiber reports how it ended, instead of being marked failed.
 
+## How a withdrawal works
+
+```
+wallet node ==> payer node ==> CkbaNode-1 ==> ... ==> the tester's node
+  (private channel)      (public channel)     (the public Fiber testnet)
+```
+
+1. The tester makes an invoice on their own Fiber testnet node and pastes it on `/wallet`.
+2. The wallet node reads it (`parse_invoice`): testnet, has an amount, in a currency the tester holds, not expired, not made by Two Cents' own nodes.
+3. Fiber plans the route without sending anything (`send_payment` with `dry_run`). The page shows the amount, today's routing fees and the balance left.
+4. The tester confirms, and the wallet node pays the invoice, capping fees at 0.5% of the amount, Fiber's default. Only the fees actually charged come off the balance.
+
+The tester's node needs a channel with room to receive the amount. A channel opened to CkbaNode-1 or CkbaNode-2 gets about 151 CKB of room from the public node. Each withdrawal crosses servers on the public network, so expect a second or more, where payouts between our two nodes settle in milliseconds.
+
 Demo payouts go to made-up sample testers, so that money is owed to nobody. Every 5 minutes, if the wallet node holds 200 CKB more than it owes real people, it pays the extra back to the payer node over the same channel, so demos can't drain it. The first time this ran it sent 41 CKB back in 20 ms.
 
 ## Code
@@ -120,9 +141,10 @@ Demo payouts go to made-up sample testers, so that money is owed to nobody. Ever
 | `server/index.js` | Serves the pages and the JSON API |
 | `server/fiber.js` | A small Fiber JSON-RPC client |
 | `server/payouts.js` | The payout flow above |
+| `server/withdrawals.js` | Withdrawing to your own Fiber node |
 | `server/db.js` | SQLite tables |
 | `server/seed.js` | The labelled samples: the home page report, the sample founder page and the sample tests |
 | `public/` | Pages, CSS and browser JS. No framework, no build step. |
 | `scripts/` | Download, set up, start and fund the Fiber nodes |
 
-Settings, all optional: `PORT` (4317), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `TRUST_PROXY` (`1` only behind your own reverse proxy, so the demo rate limit sees visitors' real addresses), `RECYCLE_AT` (when to pay demo money back to the payer, in whole tokens of the payout currency; 200 CKB by default), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.
+Settings, all optional: `PORT` (4317), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `TRUST_PROXY` (`1` only behind your own reverse proxy, so the demo rate limit sees visitors' real addresses), `RECYCLE_AT` (when to pay demo money back to the payer, in whole tokens of the payout currency; 200 CKB by default), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `FIBER_HUB_PUBKEY` (the public node withdrawals leave through; CkbaNode-1 by default), `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.

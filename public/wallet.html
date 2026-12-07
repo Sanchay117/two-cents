@@ -26,10 +26,34 @@
     <section class="tight">
       <div class="wrap two-col">
         <div class="stack lists" id="lists"><p class="muted">Loading…</p></div>
-        <aside class="card hatched stack">
-          <p class="eyebrow">Earned from tests</p>
-          <div class="big-number" id="balance">…</div>
-          <p class="small muted">Testnet coins with no cash value, held for you in Two Cents' wallet node. You can't withdraw them yet. Next is a wallet on your phone that holds its own keys, using Fiber's Hosted LSP.</p>
+        <aside class="stack">
+          <div class="card hatched stack">
+            <p class="eyebrow">Your balance</p>
+            <div class="big-number" id="balance">…</div>
+            <p class="small muted">Testnet coins with no cash value, held for you in Two Cents' wallet node until you withdraw them.</p>
+          </div>
+          <form class="card stack withdraw" id="withdraw" novalidate>
+            <p class="eyebrow">Withdraw to your own Fiber node</p>
+            <label>Invoice from your node <span class="hint" id="withdraw-hint">Make it on Fiber testnet, for the amount you want.</span>
+              <textarea name="invoice" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="fibt…"></textarea>
+            </label>
+            <div id="plan" hidden></div>
+            <p class="error" id="withdraw-error" role="alert"></p>
+            <div class="btn-row">
+              <button class="btn" type="submit" id="withdraw-check">Check invoice</button>
+              <button class="btn copper" type="button" id="withdraw-send" hidden>Withdraw</button>
+              <button class="btn ghost" type="button" id="withdraw-change" hidden>Use another invoice</button>
+            </div>
+            <details class="small">
+              <summary>How to get an invoice</summary>
+              <ol class="how">
+                <li>Run a Fiber node on testnet (<code>fnn</code> v0.11).</li>
+                <li>Open a channel with CkbaNode-1 or CkbaNode-2, the public testnet nodes in <a href="https://github.com/nervosnetwork/fiber/blob/develop/docs/public-nodes.md" target="_blank" rel="noopener">Fiber's guide</a>. Put in 499 CKB or more; the public node adds about 151 CKB on its side, and that is what you can receive.</li>
+                <li>Call <code>new_invoice</code> with currency <code>Fibt</code> and the amount in shannons (1 CKB is 100,000,000), then paste its <code>invoice_address</code> here.</li>
+              </ol>
+            </details>
+          </form>
+          <p class="small muted">No Fiber node? Withdrawing to a phone wallet that holds its own keys is next, using Fiber's Hosted LSP.</p>
         </aside>
       </div>
     </section>

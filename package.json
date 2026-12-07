@@ -12,6 +12,7 @@
     "fiber:setup": "node scripts/setup-nodes.mjs",
     "fiber:start": "node scripts/start-nodes.mjs",
     "fiber:channel": "node scripts/open-channel.mjs",
+    "fiber:hub": "node scripts/open-channel.mjs --hub",
     "fiber:status": "node scripts/status.mjs",
     "dev": "node --watch server/index.js",
     "start": "node server/index.js",

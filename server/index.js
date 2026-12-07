@@ -5,9 +5,10 @@ import { randomUUID, randomInt } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { ASSETS, PAYOUT_ASSET, PORT, ROOT_DIR, TRUST_PROXY } from "./config.js";
-import { db, now } from "./db.js";
+import { balanceOf, db, now } from "./db.js";
 import { channelState, getPayout, payTester, payer, wallet } from "./payouts.js";
 import { DEMO_AMOUNT, SAMPLE, isFounderSample, seedSample } from "./seed.js";
+import { maxWithdrawal, previewWithdrawal, publicWithdrawal, withdraw } from "./withdrawals.js";
 
 seedSample();
 
@@ -232,13 +233,6 @@ function allowDemo(ip) {
 
 const api = [];
 const route = (method, pattern, handler) => api.push({ method, pattern, handler });
-
-// What a person holds in one currency: everything paid to them.
-function balanceOf(personId, asset) {
-  return db
-    .prepare(`SELECT COALESCE(SUM(amount), 0) AS n FROM payouts WHERE tester_id = ? AND asset = ? AND status = 'paid'`)
-    .get(personId, asset).n;
-}
 
 // Every page asks who you are; the answer also says what Two Cents pays in,
 // and the visitor's balance in it for the header.
@@ -465,16 +459,46 @@ route("GET", /^\/api\/wallet$/, (req, res, p) => {
     )
     .all(p.id);
   const mine = db.prepare(`SELECT * FROM tests WHERE owner_id = ? ORDER BY created_at DESC`).all(p.id).map(publicTest);
+  const withdrawals = db
+    .prepare(`SELECT * FROM withdrawals WHERE person_id = ? AND status != 'failed' ORDER BY created_at DESC`)
+    .all(p.id)
+    .map(publicWithdrawal);
   // One balance per currency: amounts in different currencies never add up together.
   const balances = {};
-  for (const x of payouts) balances[x.asset] = (balances[x.asset] || 0) + x.amount;
+  const withdrawable = {};
+  for (const asset of new Set([...payouts, ...withdrawals].map((x) => x.asset))) {
+    balances[asset] = balanceOf(p.id, asset);
+    withdrawable[asset] = Math.max(0, maxWithdrawal(balances[asset]));
+  }
   return {
     handle: p.handle,
     balances,
+    withdrawable,
     payouts,
+    withdrawals,
     waiting,
     myTests: mine,
   };
+});
+
+// Withdrawing to your own Fiber node: check the pasted invoice and plan the
+// route first (nothing is sent), then send it.
+function invoiceFrom(body, p) {
+  const held = db
+    .prepare(`SELECT COUNT(*) AS n FROM payouts WHERE tester_id = ? AND status = 'paid'`)
+    .get(p.id).n;
+  if (!held) throw new HttpError(400, "You have nothing to withdraw yet. Take a test to earn some.");
+  return body.invoice;
+}
+
+route("POST", /^\/api\/withdraw\/check$/, async (req, res, p) => {
+  const body = await readJson(req);
+  return previewWithdrawal(p.id, invoiceFrom(body, p));
+});
+
+route("POST", /^\/api\/withdraw$/, async (req, res, p) => {
+  const body = await readJson(req);
+  return { withdrawal: publicWithdrawal(await withdraw(p.id, invoiceFrom(body, p))) };
 });
 
 route("GET", /^\/api\/payouts\/([\w-]+)$/, async (req, res, p, [id]) => {

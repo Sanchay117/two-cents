@@ -76,6 +76,27 @@ db.exec(`
     created_at    INTEGER NOT NULL
   );
 
+  -- A tester moving their earnings out to their own Fiber node, by pasting
+  -- an invoice that node made.
+  CREATE TABLE IF NOT EXISTS withdrawals (
+    id            TEXT PRIMARY KEY,
+    person_id     TEXT NOT NULL REFERENCES people(id),
+    asset         TEXT NOT NULL,
+    amount        INTEGER NOT NULL,     -- what their node receives
+    fee_cap       INTEGER NOT NULL,     -- the most it may spend on routing fees, held back until it settles
+    fee           INTEGER,              -- what the fees came to
+    invoice       TEXT NOT NULL,
+    payment_hash  TEXT NOT NULL,
+    payee         TEXT,                 -- the receiving node's pubkey
+    status        TEXT NOT NULL,        -- pending | paid | failed
+    settle_ms     INTEGER,
+    error         TEXT,
+    created_at    INTEGER NOT NULL,
+    settled_at    INTEGER
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS one_live_withdrawal_per_invoice ON withdrawals (payment_hash)
+    WHERE status != 'failed';
+
   -- When a test was opened, so we can time the attempt honestly.
   CREATE TABLE IF NOT EXISTS starts (
     test_id     TEXT NOT NULL REFERENCES tests(id),
@@ -103,3 +124,32 @@ try {
 }
 
 export const now = () => Date.now();
+
+// What withdrawals take out of a balance: the amount plus the fees once paid.
+// One still in flight holds back the amount plus the most it may spend on fees.
+const WITHDRAWN = `COALESCE(SUM(amount + CASE status WHEN 'paid' THEN COALESCE(fee, 0) ELSE fee_cap END), 0)`;
+
+// What a person holds in one currency: everything paid to them, less what
+// they've withdrawn.
+export function balanceOf(personId, asset) {
+  const earned = db
+    .prepare(`SELECT COALESCE(SUM(amount), 0) AS n FROM payouts WHERE tester_id = ? AND asset = ? AND status = 'paid'`)
+    .get(personId, asset).n;
+  const out = db
+    .prepare(`SELECT ${WITHDRAWN} AS n FROM withdrawals WHERE person_id = ? AND asset = ? AND status != 'failed'`)
+    .get(personId, asset).n;
+  return earned - out;
+}
+
+// What the wallet node holds for real people in one currency. Payouts to the
+// made-up sample testers ("sample-…") are owed to nobody.
+export function owedToPeople(asset) {
+  const earned = db
+    .prepare(
+      `SELECT COALESCE(SUM(amount), 0) AS n FROM payouts
+       WHERE asset = ? AND status = 'paid' AND tester_id NOT LIKE 'sample-%'`,
+    )
+    .get(asset).n;
+  const out = db.prepare(`SELECT ${WITHDRAWN} AS n FROM withdrawals WHERE asset = ? AND status != 'failed'`).get(asset).n;
+  return earned - out;
+}

@@ -9,7 +9,7 @@
 //    it took, the payment hash and the fee.
 import { randomUUID } from "node:crypto";
 import { ASSETS, CURRENCY, NODES, PAYOUT_ASSET } from "./config.js";
-import { db, now } from "./db.js";
+import { db, now, owedToPeople } from "./db.js";
 import { big, fiberClient, hex, sameScript } from "./fiber.js";
 
 export const payer = fiberClient(NODES.payer.rpcUrl);
@@ -168,17 +168,11 @@ export async function channelState(asset = PAYOUT_ASSET) {
 // people, it pays the extra back to the payer node over the same channel, so
 // demos never run the payout channel dry. Real visitors' earnings stay put.
 
-function owedToPeople(asset) {
-  return db
-    .prepare(
-      `SELECT COALESCE(SUM(amount), 0) AS n FROM payouts
-       WHERE asset = ? AND status = 'paid' AND tester_id NOT LIKE 'sample-%'`,
-    )
-    .get(asset).n;
-}
-
 export function recycle(asset) {
   return serial(async () => {
+    // A withdrawal in flight holds back more than its final fee, so the sums
+    // are only exact once it settles.
+    if (db.prepare(`SELECT 1 FROM withdrawals WHERE asset = ? AND status = 'pending'`).get(asset)) return null;
     const channel = await channelState(asset).catch(() => null);
     if (channel?.state !== "ChannelReady") return null;
     const spare = channel.walletBalance - owedToPeople(asset);

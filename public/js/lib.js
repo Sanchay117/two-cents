@@ -107,7 +107,8 @@ export function fillMe(root = document) {
   me()
     .then((person) => {
       for (const el of $$("[data-me]", root)) el.textContent = person.handle;
-      for (const el of $$("[data-wallet]", root)) el.textContent = money(person.balance, person.asset);
+      // All the decimals: after a withdrawal's fees, rounding would overstate it.
+      for (const el of $$("[data-wallet]", root)) el.textContent = money(person.balance, person.asset, 8);
       for (const el of $$("[data-asset]", root)) el.textContent = person.asset;
       for (const el of $$("[data-when-asset]", root)) el.hidden = el.dataset.whenAsset !== person.asset;
     })

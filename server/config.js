@@ -26,6 +26,17 @@ export const NODES = {
   },
 };
 
+// A public testnet node listed in Fiber's docs (docs/public-nodes.md, "node1",
+// which calls itself CkbaNode-1). The payer node keeps a public channel with
+// it, so testers can withdraw to their own Fiber node:
+// wallet node -> payer node -> hub -> ... -> the tester's node.
+export const HUB = {
+  name: "CkbaNode-1",
+  pubkey: process.env.FIBER_HUB_PUBKEY || "02b6d4e3ab86a2ca2fad6fae0ecb2e1e559e0b911939872a90abdda6d20302be71",
+  // It accepts a CKB channel on its own only from 400 CKB up; Fiber's docs say to put in 499 or more.
+  ckbChannelMin: 499,
+};
+
 // CKB testnet (Pudge) JSON-RPC used for balance checks.
 export const CKB_RPC_URL = process.env.CKB_RPC_URL || "https://testnet.ckbapp.dev/";
 
