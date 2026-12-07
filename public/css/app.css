@@ -166,10 +166,10 @@ section { padding: 84px 0; }
 .note-mesh svg { width: 100%; height: 100%; }
 .note-link { margin: 10px 0 0; }
 .note-head { display: flex; justify-content: space-between; gap: 10px; font: 500 0.7rem/1.2 var(--mono); text-transform: uppercase; letter-spacing: 0.1em; }
-.note-body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) clamp(80px, 28%, 150px); gap: 16px; align-items: center; }
+.note-body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) clamp(88px, 31%, 150px); gap: 16px; align-items: center; }
 /* The engraved hand is the note's portrait. Like a banknote, it sits in a clear
    patch of paper: the mesh fades out behind it, and the wrist fades into the paper. */
-.note-portrait { position: relative; z-index: 0; margin-top: 6px; }
+.note-portrait { position: relative; z-index: 0; margin-top: 6px; container-type: inline-size; }
 .note-portrait::before {
   content: ""; position: absolute; inset: -14% -24%; z-index: -1;
   background: radial-gradient(closest-side, #f6f1e4 58%, rgba(246, 241, 228, 0));
@@ -188,11 +188,18 @@ section { padding: 84px 0; }
 .note-facts dd { margin: 3px 0 0; font: 600 1.05rem/1.2 var(--display); }
 .note-serial { margin: 14px 0 4px; font: 500 0.72rem/1.4 var(--mono); word-break: break-all; color: var(--ink); position: relative; }
 .note-serial span { display: block; margin-bottom: 3px; font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
-/* The PAID stamp lands on the phone's screen in the portrait. */
+/* The PAID stamp sits inside the phone's screen, above the thumb (measured from
+   hand.webp: the clear screen runs from 8% to 40% down and is 37% of the hand's
+   width). Sizes are in cqi, 1% of the hand's width, so it fits at every size.
+   The screen is turned about 4° and leans about 11°, so the stamp is skewed to
+   lie flat on it, then turned a little more, as a hand-held stamp would be. */
 .stamp {
-  position: absolute; left: 31%; top: 22%; translate: -50% -50%; rotate: -9deg; white-space: nowrap;
-  font: 700 0.95rem/1 var(--mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--copper);
-  border: 2.5px solid var(--copper); border-radius: 4px; padding: 6px 9px; opacity: 0.88;
+  position: absolute; left: 29.5%; top: 24%; translate: -50% -50%; white-space: nowrap;
+  transform: rotate(-4deg) skewX(6.6deg) rotate(-4deg);
+  font: 700 8.4cqi/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--copper);
+  border: max(1.25px, 0.15em) solid var(--copper); border-radius: 0.18em; opacity: 0.88;
+  /* letter-spacing also adds a gap after the last letter, so the left padding gets the same */
+  padding: 0.3em 0.32em 0.3em 0.38em;
   mix-blend-mode: multiply;
 }
 .note.printing { animation: print 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
@@ -206,6 +213,10 @@ section { padding: 84px 0; }
 .stat + .stat { border-left: 1px solid var(--ink-line); }
 .stat b { display: block; font: 500 clamp(2rem, 3.6vw, 2.8rem)/1 var(--display); color: var(--ink-strong); letter-spacing: -0.02em; }
 .stat span { display: block; margin-top: 8px; font-size: 0.85rem; color: var(--muted); }
+
+/* ---------- engraved picture set on a rule, like a printed plate ---------- */
+.plate { margin: 0 0 48px; border-bottom: 1px solid var(--ink); }
+.plate img { width: 100%; height: auto; }
 
 /* ---------- steps ---------- */
 .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; counter-reset: step; }
@@ -324,7 +335,6 @@ details pre { white-space: pre-wrap; word-break: break-all; font: 500 0.75rem/1.
   .feed a { grid-template-columns: 80px 1fr; }
   .feed .ms { grid-column: 2; }
   .note-body { gap: 10px; }
-  .stamp { font-size: 0.72rem; padding: 4px 6px; border-width: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
