@@ -1,13 +1,14 @@
 // Paying a tester over Fiber.
 //
 // 1. The wallet node (where testers' balances live) creates an invoice for the
-//    exact payout amount.
+//    exact payout amount, in CKB or in RUSD.
 // 2. The payer node (Two Cents' payout node, holding founders' budgets) pays
-//    that invoice over the payment channel between the two nodes.
+//    that invoice over the payment channel between the two nodes. A RUSD
+//    invoice goes over the channel funded with RUSD.
 // 3. We poll the payer node until Fiber reports Success, and record how long
 //    it took, the payment hash and the fee.
 import { randomUUID } from "node:crypto";
-import { CURRENCY, NODES } from "./config.js";
+import { ASSETS, CURRENCY, NODES, PAYOUT_ASSET } from "./config.js";
 import { db, now } from "./db.js";
 import { big, fiberClient, hex } from "./fiber.js";
 
@@ -24,23 +25,25 @@ function serial(task) {
   return run;
 }
 
-export function payTester({ testerId, reportId = null, amount, description, isDemo = false }) {
-  return serial(() => pay({ testerId, reportId, amount, description, isDemo }));
+export function payTester({ testerId, reportId = null, amount, asset = "CKB", description, isDemo = false }) {
+  return serial(() => pay({ testerId, reportId, amount, asset, description, isDemo }));
 }
 
-async function pay({ testerId, reportId, amount, description, isDemo }) {
+async function pay({ testerId, reportId, amount, asset, description, isDemo }) {
   const id = randomUUID();
   db.prepare(
-    `INSERT INTO payouts (id, report_id, tester_id, amount, status, is_demo, created_at)
-     VALUES (?, ?, ?, ?, 'pending', ?, ?)`,
-  ).run(id, reportId, testerId, amount, isDemo ? 1 : 0, now());
+    `INSERT INTO payouts (id, report_id, tester_id, amount, asset, status, is_demo, created_at)
+     VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
+  ).run(id, reportId, testerId, amount, asset, isDemo ? 1 : 0, now());
 
   try {
+    const udt = ASSETS[asset].udtScript;
     const { invoice_address: invoice, invoice: parsed } = await wallet.newInvoice({
       amount: hex(amount),
       currency: CURRENCY,
       description: description.slice(0, 180),
       expiry: hex(600),
+      ...(udt && { udt_type_script: udt }),
     });
     const paymentHash = parsed.data.payment_hash;
 
@@ -70,14 +73,21 @@ export function getPayout(id) {
   return db.prepare(`SELECT * FROM payouts WHERE id = ?`).get(id);
 }
 
-// The payment channel between the two nodes, as the payer node sees it.
+// A channel's UDT script is null for a CKB channel.
+const sameScript = (a, b) =>
+  (!a && !b) || (!!a && !!b && a.code_hash === b.code_hash && a.hash_type === b.hash_type && a.args === b.args);
+
+// The payment channel between the two nodes for one currency, as the payer
+// node sees it. There is one channel per currency.
 let walletPubkey;
-export async function channelState() {
+export async function channelState(asset = PAYOUT_ASSET) {
   walletPubkey ??= (await wallet.nodeInfo()).pubkey;
   const { channels } = await payer.listChannels({ pubkey: walletPubkey });
-  const channel = channels.find((c) => c.state.state_name === "ChannelReady") || channels[0];
+  const mine = channels.filter((c) => sameScript(c.funding_udt_type_script, ASSETS[asset].udtScript));
+  const channel = mine.find((c) => c.state.state_name === "ChannelReady") || mine[0];
   if (!channel) return null;
   return {
+    asset,
     id: channel.channel_id,
     state: channel.state.state_name,
     // channel_outpoint is the funding transaction hash followed by a 4-byte index.

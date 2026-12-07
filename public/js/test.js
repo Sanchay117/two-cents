@@ -3,7 +3,7 @@
 // - by anyone else: open the app, do the tasks, send a report, get paid.
 // Kopi Ledger's founder page is open to everyone, and its approvals are demo
 // payouts. Sample tests of real apps are approved as soon as a report is sent.
-import { $, $$, ago, api, ckb, deviceLabel, esc, fillMe, initChrome, noteHTML, reportHTML } from "/js/lib.js";
+import { $, $$, ago, api, deviceLabel, esc, fillMe, initChrome, money, noteHTML, num, reportHTML } from "/js/lib.js";
 
 initChrome();
 
@@ -62,13 +62,13 @@ function renderOwner() {
     <section class="tight"><div class="wrap two-col aside-first">
       <div class="stack" id="reports"></div>
       <aside class="stack">
-        ${sample ? `<p class="notice">This is what a founder sees after posting a test. Kopi Ledger is made up and we wrote these four reports, two of them to show the flags. Approving one sends a real ${ckb(t.reward)} CKB Fiber payment from our channel.</p>` : ""}
+        ${sample ? `<p class="notice">This is what a founder sees after posting a test. Kopi Ledger is made up and we wrote these four reports, two of them to show the flags. Approving one sends a real ${money(t.reward, t.asset)} Fiber payment from our channel.</p>` : ""}
         ${posted ? `<p class="notice good">Posted. Send this link to people who have never seen your app.</p>` : ""}
         ${sample ? "" : share}
         <div class="card stack">
           <p class="eyebrow">This test</p>
           <div class="cost">
-            <div class="cost-row"><span>Pay per tester</span><b>${ckb(t.reward)} CKB</b></div>
+            <div class="cost-row"><span>Pay per tester</span><b>${money(t.reward, t.asset)}</b></div>
             <div class="cost-row"><span>Reports in</span><b id="count"></b></div>
             <div class="cost-row"><span>Paid so far</span><b id="paid-total"></b></div>
           </div>
@@ -95,12 +95,12 @@ function ownerActions(r) {
   const t = state.test;
   if (r.status === "waiting") {
     return `
-      <button class="btn copper" type="button" data-approve="${esc(r.id)}">Approve and pay ${ckb(t.reward)} CKB</button>
+      <button class="btn copper" type="button" data-approve="${esc(r.id)}">Approve and pay ${money(t.reward, t.asset)}</button>
       <button class="btn ghost" type="button" data-decline="${esc(r.id)}">Decline</button>
       <p class="pay-status"></p>`;
   }
   if (r.status === "paid" && r.payout) {
-    return `<p class="paid-line ok">Paid ${ckb(r.payout.amount)} CKB in ${esc(r.payout.settleMs)} ms · <a href="/p/${esc(r.payout.id)}">receipt</a></p>`;
+    return `<p class="paid-line ok">Paid ${money(r.payout.amount, t.asset)} in ${esc(r.payout.settleMs)} ms · <a href="/p/${esc(r.payout.id)}">receipt</a></p>`;
   }
   return `<p class="paid-line muted">Declined, so the tester wasn't paid.</p>`;
 }
@@ -125,7 +125,7 @@ function renderTotals() {
   const t = state.test;
   const paid = state.reports.filter((r) => r.status === "paid" && r.payout);
   $("#count").textContent = `${state.reports.length} of ${t.slots}`;
-  $("#paid-total").textContent = `${ckb(paid.reduce((sum, r) => sum + r.payout.amount, 0))} CKB`;
+  $("#paid-total").textContent = money(paid.reduce((sum, r) => sum + r.payout.amount, 0), t.asset);
 }
 
 // New reports are added at the top; slips already on the page stay as they
@@ -179,7 +179,7 @@ async function onReportClick(event) {
   } catch (err) {
     status.innerHTML = `<span class="error">${esc(err.message)}</span>`;
     buttons.forEach((b) => (b.disabled = false));
-    if (approve) approve.textContent = `Approve and pay ${ckb(state.test.reward)} CKB`;
+    if (approve) approve.textContent = `Approve and pay ${money(state.test.reward, state.test.asset)}`;
   }
 }
 
@@ -197,7 +197,7 @@ function renderTester() {
       <div class="stack" id="main"></div>
       <aside class="stack">
         <div class="card hatched stack">
-          <div class="big-number">${ckb(t.reward)} <span class="small">CKB</span></div>
+          <div class="big-number">${num(t.reward, t.asset)} <span class="small">${esc(t.asset)}</span></div>
           <p class="small muted">${auto ? "paid to you over Fiber as soon as you send your report" : `paid to you over Fiber when ${esc(t.owner)} approves your report`}</p>
           <div class="cost">
             ${auto ? "" : `<div class="cost-row"><span>Spots left</span><b id="spots">${t.slotsLeft} of ${t.slots}</b></div>`}
@@ -333,7 +333,7 @@ async function renderMyReport() {
     // The automatic payout failed (the nodes were offline, for example).
     top = `<div class="notice">Sent, but the payout didn't go through${r.payoutError ? `: ${esc(r.payoutError)}` : "."} Your report is saved.</div>`;
   } else if (r.status === "waiting") {
-    top = `<div class="notice">Sent. ${esc(t.owner)} will read your report, and you're paid ${ckb(t.reward)} CKB the moment they approve it. This page checks for that every few seconds, and <a href="/wallet">your page</a> keeps your balance.</div>`;
+    top = `<div class="notice">Sent. ${esc(t.owner)} will read your report, and you're paid ${money(t.reward, t.asset)} the moment they approve it. This page checks for that every few seconds, and <a href="/wallet">your page</a> keeps your balance.</div>`;
   } else if (r.status === "paid") {
     top = t.isSample
       ? `<div class="notice good">Approved automatically, since this is a sample test. You were paid over Fiber, and <a href="/wallet">your page</a> keeps your balance.</div><div id="my-note"></div>`

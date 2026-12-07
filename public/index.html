@@ -31,7 +31,7 @@
             <a class="btn ghost" href="/new">Post a test</a>
           </div>
           <p class="hero-proof" id="proof"><span class="dot"></span> Checking the Fiber nodes…</p>
-          <p class="small muted">Want to earn instead? <a href="/tests">Take a test</a> and get paid in testnet CKB.</p>
+          <p class="small muted">Want to earn instead? <a href="/tests">Take a test</a> and get paid in testnet <span data-asset>CKB</span>.</p>
         </div>
         <div id="sample">
           <div id="sample-slip"><div class="slip"><p class="muted">Loading the sample report…</p></div></div>
@@ -90,6 +90,7 @@
         <div class="stack" data-reveal="stagger">
           <p>On CKB, a payment creates a new cell, and every cell has to hold enough CKB to pay for its own storage. For a normal address that is 61 CKB (<a href="https://docs.nervos.org/docs/tech-explanation/capacity" target="_blank" rel="noopener">Nervos docs</a>), so you can't send a normal address less than that.</p>
           <p>Fiber gets around this. Two Cents opened one payment channel on chain, once. Every payout after that is a signed update between two Fiber nodes: no new cell, no block to wait for, and no fee on our direct channel.</p>
+          <p>A Fiber channel can hold a stablecoin, too. Funded with RUSD, a dollar stablecoin on CKB, it pays testers in dollars: a founder prices a test in dollars, and a tester's 50 cents is still 50 cents next week.</p>
           <p>That is what makes it sensible to pay someone a few cents for five minutes of their time.</p>
         </div>
       </div>
@@ -109,15 +110,17 @@
               <li>Each receipt shows the payment hash, the fee, and how long the payment took to settle.</li>
               <li>Testers are timed from the moment they open your app, and their screen size comes with the report.</li>
               <li>No accounts. You get a random name, kept in a cookie on this browser.</li>
+              <li data-when-asset="RUSD" hidden>Payouts are in RUSD, a dollar stablecoin on CKB, over a Fiber channel funded with RUSD.</li>
             </ul>
           </div>
           <div class="no">
             <h3>Not yet</h3>
             <ul>
-              <li>Real money. Payouts are testnet CKB, which has no cash value.</li>
+              <li>Real money. Payouts are testnet <span data-asset>CKB</span>, which has no cash value.</li>
+              <li data-when-asset="CKB">Stablecoin payouts. They're built, but the RUSD faucet is down, so our RUSD channel isn't funded yet. Until it is, testers are paid in CKB.</li>
               <li>Founders don't pay in. On testnet, payouts come from Two Cents' own channel.</li>
               <li>Withdrawals. Testers' balances sit in a wallet node we run, so for now we hold them.</li>
-              <li>Stablecoins and phone wallets. Fiber supports both (RUSD and the Hosted LSP), and they're next.</li>
+              <li>Phone wallets. Fiber's Hosted LSP would let testers keep their own keys, and it's next.</li>
             </ul>
           </div>
         </div>

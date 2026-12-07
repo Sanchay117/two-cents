@@ -10,8 +10,8 @@
 //
 // Samples are written with upserts, so editing this file updates them on the
 // next start.
+import { ASSETS, PAYOUT_ASSET } from "./config.js";
 import { db, now } from "./db.js";
-import { SHANNONS_PER_CKB } from "./fiber.js";
 
 export const SAMPLE = {
   founderId: "sample-founder",
@@ -20,7 +20,10 @@ export const SAMPLE = {
   reportId: "sample-report",
 };
 
-export const DEMO_AMOUNT = Number(2n * SHANNONS_PER_CKB); // 2 CKB per demo payout
+// Samples pay in whatever Two Cents pays out in: 2 CKB, or two cents in RUSD
+// for a demo payout and a quarter for a sample test.
+export const DEMO_AMOUNT = Number(ASSETS[PAYOUT_ASSET].demo);
+const SAMPLE_REWARD = Number(ASSETS[PAYOUT_ASSET].sample);
 
 // The Kopi Ledger test is only a founder's page: its app doesn't exist.
 export const isFounderSample = (test) => test.id === SAMPLE.testId;
@@ -139,13 +142,14 @@ function person(id, handle, t) {
   ).run(id, handle, t);
 }
 
-function test({ id, ownerId, appName, appUrl, pitch, tasks, slots }, t) {
+function test({ id, ownerId, appName, appUrl, pitch, tasks, reward, slots }, t) {
   db.prepare(
-    `INSERT INTO tests (id, owner_id, app_name, app_url, pitch, tasks, reward, slots, is_sample, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    `INSERT INTO tests (id, owner_id, app_name, app_url, pitch, tasks, reward, asset, slots, is_sample, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
      ON CONFLICT(id) DO UPDATE SET app_name = excluded.app_name, app_url = excluded.app_url,
-       pitch = excluded.pitch, tasks = excluded.tasks, reward = excluded.reward, slots = excluded.slots`,
-  ).run(id, ownerId, appName, appUrl, pitch, JSON.stringify(tasks), DEMO_AMOUNT, slots, t);
+       pitch = excluded.pitch, tasks = excluded.tasks, reward = excluded.reward, asset = excluded.asset,
+       slots = excluded.slots`,
+  ).run(id, ownerId, appName, appUrl, pitch, JSON.stringify(tasks), reward, PAYOUT_ASSET, slots, t);
 }
 
 export function seedSample() {
@@ -161,6 +165,7 @@ export function seedSample() {
       appUrl: "https://example.com",
       pitch: "Track what your café spends on beans, milk and cups, from your phone.",
       tasks: KOPI_TASKS,
+      reward: DEMO_AMOUNT,
       slots: 5,
     },
     t,
@@ -189,5 +194,5 @@ export function seedSample() {
   }
 
   // Sample tests never fill up.
-  for (const s of SAMPLE_TESTS) test({ ...s, ownerId: HOUSE.id, slots: 100_000 }, t);
+  for (const s of SAMPLE_TESTS) test({ ...s, ownerId: HOUSE.id, reward: SAMPLE_REWARD, slots: 100_000 }, t);
 }

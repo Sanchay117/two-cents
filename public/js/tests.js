@@ -1,5 +1,5 @@
 // The list of tests anyone can take: real ones first, then the samples.
-import { $, ago, api, ckb, esc, initChrome } from "/js/lib.js";
+import { $, ago, api, esc, initChrome, money } from "/js/lib.js";
 
 initChrome();
 
@@ -12,7 +12,7 @@ function card(t, i) {
     <div class="cell" style="--i: ${Math.min(i, 8)}">
       <a class="card hatched test-card" href="/t/${esc(t.id)}">
         <div class="slip-top">
-          <span class="reward">${ckb(t.reward)} CKB</span>
+          <span class="reward">${money(t.reward, t.asset)}</span>
           <span class="small ${full ? "copper" : "muted"}">${spots}</span>
         </div>
         <h3>${esc(t.appName)}</h3>

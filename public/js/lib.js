@@ -33,6 +33,16 @@ export function ckb(shannons, maxDigits = 2) {
   return (Number(shannons || 0) / 1e8).toLocaleString("en-US", { maximumFractionDigits: maxDigits });
 }
 
+// Any payout amount. CKB and RUSD both come in 1/100,000,000ths. RUSD is a
+// dollar stablecoin, so it always shows cents: "0.25 RUSD".
+export function num(units, asset = "CKB", maxDigits = 2) {
+  const n = Number(units || 0) / 1e8;
+  return asset === "RUSD"
+    ? n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, maxDigits) })
+    : n.toLocaleString("en-US", { maximumFractionDigits: maxDigits });
+}
+export const money = (units, asset = "CKB", maxDigits = 2) => `${num(units, asset, maxDigits)} ${asset}`;
+
 export function duration(seconds) {
   if (seconds === null || seconds === undefined) return "unknown";
   const m = Math.floor(seconds / 60);
@@ -80,12 +90,16 @@ export function deviceLabel() {
 let mePromise;
 export const me = () => (mePromise ??= api("me"));
 
-// Fills every [data-me] element with the visitor's name. Call it again after
-// rendering new markup that contains one.
+// Fills every [data-me] element with the visitor's name, and [data-asset] with
+// what Two Cents pays in (CKB or RUSD). Elements marked data-when-asset="RUSD"
+// only show while payouts are in RUSD. Call it again after rendering new
+// markup that contains one.
 export function fillMe(root = document) {
   me()
     .then((person) => {
       for (const el of $$("[data-me]", root)) el.textContent = person.handle;
+      for (const el of $$("[data-asset]", root)) el.textContent = person.asset;
+      for (const el of $$("[data-when-asset]", root)) el.hidden = el.dataset.whenAsset !== person.asset;
     })
     .catch(() => {});
 }
@@ -209,7 +223,7 @@ export function reportHTML(report, test, { tag = "Report", actions = "", id } = 
       <div class="meta">
         <span>Took ${esc(duration(report.secondsSpent))}</span>
         <span>${esc(report.device || "unknown device")}</span>
-        <span>${esc(ckb(test.reward))} CKB reward</span>
+        <span>${esc(money(test.reward, test.asset))} reward</span>
       </div>
       ${flags ? `<ul class="flags" aria-label="Things to check">${flags}</ul>` : ""}
       ${qa}
@@ -234,7 +248,8 @@ export function noteHTML(payout, channel, { animate = true, link = true } = {}) 
       : payout.isDemo
         ? "for a sample report (a demo payout)"
         : "";
-  const left = channel ? `${ckb(channel.payerBalance, 0)} CKB` : "unknown";
+  const asset = payout.asset || "CKB";
+  const left = channel ? money(channel.payerBalance, channel.asset, 0) : "unknown";
   return `
     <article class="note${animate ? " printing" : ""}" aria-label="Payout receipt">
       <div class="note-inner">
@@ -243,7 +258,7 @@ export function noteHTML(payout, channel, { animate = true, link = true } = {}) 
         <div class="note-head"><span>Two Cents payout note</span><span>${payout.isDemo ? "Demo" : "CKB testnet"}</span></div>
         <div class="note-body">
           <div>
-            <div class="note-amount"><b>${esc(ckb(payout.amount))}</b><span>CKB</span></div>
+            <div class="note-amount"><b>${esc(num(payout.amount, asset))}</b><span>${esc(asset)}</span></div>
             <p class="note-to">Paid to <strong>${esc(payout.tester)}</strong> ${what}.</p>
           </div>
           <div class="note-portrait" aria-hidden="true">
@@ -253,7 +268,7 @@ export function noteHTML(payout, channel, { animate = true, link = true } = {}) 
         </div>
         <dl class="note-facts">
           <div><dt>Settled in</dt><dd>${esc(payout.settleMs)} ms</dd></div>
-          <div><dt>Network fee</dt><dd>${esc(ckb(payout.fee, 8))} CKB</dd></div>
+          <div><dt>Network fee</dt><dd>${esc(money(payout.fee, asset, 8))}</dd></div>
           <div><dt>Left in channel</dt><dd>${esc(left)}</dd></div>
         </dl>
         <p class="note-serial"><span>Payment hash</span>${esc(payout.paymentHash)}</p>

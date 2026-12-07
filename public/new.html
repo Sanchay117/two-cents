@@ -42,8 +42,8 @@
             <label class="task">Task 3 <input name="task" maxlength="160" required autocomplete="off"></label>
           </fieldset>
           <div class="row-2">
-            <label>Pay per tester (CKB) <span class="hint">1 to 50</span>
-              <input name="reward" type="number" min="1" max="50" step="1" value="5" required inputmode="numeric">
+            <label>Pay per tester (<span id="reward-unit">CKB</span>) <span class="hint" id="reward-range">1 to 50</span>
+              <input name="reward" type="number" min="1" max="50" step="1" value="5" required inputmode="decimal">
             </label>
             <label>Testers <span class="hint">1 to 10</span>
               <input name="slots" type="number" min="1" max="10" step="1" value="5" required inputmode="numeric">

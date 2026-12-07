@@ -1,5 +1,5 @@
 // Your page: what you've earned, what's waiting, and the tests you posted.
-import { $, ago, api, ckb, esc, initChrome } from "/js/lib.js";
+import { $, ago, api, esc, fillMe, initChrome, money, num } from "/js/lib.js";
 
 initChrome();
 
@@ -13,19 +13,24 @@ function block(title, rows, empty) {
 
 try {
   const w = await api("wallet");
-  $("#balance").textContent = ckb(w.balance);
+  // One line per currency: CKB and RUSD never add up together.
+  const balances = Object.entries(w.balances);
+  $("#balance").innerHTML = balances.length
+    ? balances.map(([asset, units]) => `<div>${num(units, asset)} <span class="small">${esc(asset)}</span></div>`).join("")
+    : `0 <span class="small" data-asset>CKB</span>`;
+  fillMe($("#balance"));
   const paid = w.payouts.map(
     (p) => `
       <a href="/p/${esc(p.id)}">
         <span>${esc(p.test?.appName || "A test")} <span class="muted small">· ${p.test?.isSample ? "sample · " : ""}${esc(ago(p.settledAt))}</span></span>
-        <span class="right">+${ckb(p.amount)} CKB · ${esc(p.settleMs)} ms</span>
+        <span class="right">+${money(p.amount, p.asset)} · ${esc(p.settleMs)} ms</span>
       </a>`,
   );
   const waiting = w.waiting.map(
     (r) => `
       <div class="row">
         <span>${esc(r.app_name)} <span class="muted small">· sent ${esc(ago(r.submitted_at))}</span></span>
-        <span class="right">${ckb(r.reward)} CKB when approved</span>
+        <span class="right">${money(r.reward, r.asset)} when approved</span>
       </div>`,
   );
   const mine = w.myTests.map(

@@ -4,9 +4,8 @@ import { createServer } from "node:http";
 import { randomUUID, randomInt } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-import { PORT, ROOT_DIR } from "./config.js";
+import { ASSETS, PAYOUT_ASSET, PORT, ROOT_DIR } from "./config.js";
 import { db, now } from "./db.js";
-import { SHANNONS_PER_CKB } from "./fiber.js";
 import { channelState, getPayout, payTester, payer, wallet } from "./payouts.js";
 import { DEMO_AMOUNT, SAMPLE, isFounderSample, seedSample } from "./seed.js";
 
@@ -102,7 +101,8 @@ function text(value, label, min, max) {
   return s;
 }
 
-const ckbToShannons = (n) => Math.round(Number(n) * Number(SHANNONS_PER_CKB));
+// CKB and RUSD both have 8 decimal places: 1 CKB = 1 RUSD = 100,000,000 units.
+const toUnits = (n) => Math.round(Number(n) * 1e8);
 
 function testRow(id) {
   const test = db.prepare(`SELECT * FROM tests WHERE id = ?`).get(id);
@@ -124,6 +124,7 @@ function publicTest(test) {
     pitch: test.pitch,
     tasks: JSON.parse(test.tasks),
     reward: test.reward,
+    asset: test.asset,
     slots: test.slots,
     reports: counts.reports,
     paid: counts.paid || 0,
@@ -182,6 +183,7 @@ function publicPayout(p) {
     id: p.id,
     tester: tester?.handle,
     amount: p.amount,
+    asset: p.asset,
     status: p.status,
     paymentHash: p.payment_hash,
     invoice: p.invoice,
@@ -219,15 +221,20 @@ function allowDemo(ip) {
 const api = [];
 const route = (method, pattern, handler) => api.push({ method, pattern, handler });
 
-route("GET", /^\/api\/me$/, (req, res, p) => ({ id: p.id, handle: p.handle }));
+// Every page asks who you are; the answer also says what Two Cents pays in.
+route("GET", /^\/api\/me$/, (req, res, p) => {
+  const { min, max, step } = ASSETS[PAYOUT_ASSET];
+  return { id: p.id, handle: p.handle, asset: PAYOUT_ASSET, reward: { min, max, step } };
+});
 
 route("GET", /^\/api\/overview$/, async () => {
   const paid = db
     .prepare(
-      `SELECT COUNT(*) AS n, SUM(is_demo = 0) AS real, SUM(amount) AS total, COUNT(DISTINCT CASE WHEN is_demo = 0 THEN tester_id END) AS testers
+      `SELECT COUNT(*) AS n, SUM(is_demo = 0) AS real, SUM(CASE WHEN asset = ? THEN amount ELSE 0 END) AS total,
+         COUNT(DISTINCT CASE WHEN is_demo = 0 THEN tester_id END) AS testers
        FROM payouts WHERE status = 'paid'`,
     )
-    .get();
+    .get(PAYOUT_ASSET);
   const realTests = db.prepare(`SELECT COUNT(*) AS n FROM tests WHERE is_sample = 0`).get().n;
   const realReports = db
     .prepare(`SELECT COUNT(*) AS n FROM reports r JOIN tests t ON t.id = r.test_id WHERE t.is_sample = 0`)
@@ -245,6 +252,7 @@ route("GET", /^\/api\/overview$/, async () => {
     channel = null; // nodes offline; the page says so
   }
   return {
+    asset: PAYOUT_ASSET,
     realTests,
     realReports,
     payouts: paid.n,
@@ -280,15 +288,16 @@ route("POST", /^\/api\/tests$/, async (req, res, p) => {
   if (!Array.isArray(body.tasks) || body.tasks.length !== 3) throw new HttpError(400, "Write three tasks.");
   const tasks = body.tasks.map((t, i) => text(t, `Task ${i + 1}`, 5, 160));
   // Small caps while payouts come from Two Cents' own testnet channel.
+  const { min, max } = ASSETS[PAYOUT_ASSET];
   const reward = Number(body.reward);
-  if (!(reward >= 1 && reward <= 50)) throw new HttpError(400, "Pay between 1 and 50 CKB per tester.");
+  if (!(reward >= min && reward <= max)) throw new HttpError(400, `Pay between ${min} and ${max} ${PAYOUT_ASSET} per tester.`);
   const slots = Number(body.slots);
   if (!(Number.isInteger(slots) && slots >= 1 && slots <= 10)) throw new HttpError(400, "Ask for 1 to 10 testers.");
   const id = randomUUID().slice(0, 8);
   db.prepare(
-    `INSERT INTO tests (id, owner_id, app_name, app_url, pitch, tasks, reward, slots, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, p.id, appName, appUrl, pitch, JSON.stringify(tasks), ckbToShannons(reward), slots, now());
+    `INSERT INTO tests (id, owner_id, app_name, app_url, pitch, tasks, reward, asset, slots, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, p.id, appName, appUrl, pitch, JSON.stringify(tasks), toUnits(reward), PAYOUT_ASSET, slots, now());
   return { id };
 });
 
@@ -351,6 +360,7 @@ route("POST", /^\/api\/tests\/([\w-]+)\/report$/, async (req, res, p, [id]) => {
       testerId: p.id,
       reportId,
       amount: test.reward,
+      asset: test.asset,
       description: `Two Cents sample test: ${test.app_name}`,
       isDemo: true,
     }).catch((err) => {
@@ -376,9 +386,10 @@ route("POST", /^\/api\/reports\/([\w-]+)\/(approve|decline)$/, async (req, res, 
     testerId: report.tester_id,
     reportId: report.id,
     amount: test.reward,
+    asset: test.asset,
     description: `Two Cents: ${test.app_name}`,
   });
-  return { payout: publicPayout(payout), channel: await channelState() };
+  return { payout: publicPayout(payout), channel: await channelState(test.asset) };
 });
 
 // Approving a sample report: the home page's, or any of the four on Kopi
@@ -398,6 +409,7 @@ route("POST", /^\/api\/demo\/pay$/, async (req, res) => {
   const payout = await payTester({
     testerId,
     amount: DEMO_AMOUNT,
+    asset: PAYOUT_ASSET,
     description: "Two Cents demo: sample report",
     isDemo: true,
   });
@@ -411,14 +423,17 @@ route("GET", /^\/api\/wallet$/, (req, res, p) => {
     .map(publicPayout);
   const waiting = db
     .prepare(
-      `SELECT r.id, t.app_name, t.reward, r.submitted_at FROM reports r JOIN tests t ON t.id = r.test_id
+      `SELECT r.id, t.app_name, t.reward, t.asset, r.submitted_at FROM reports r JOIN tests t ON t.id = r.test_id
        WHERE r.tester_id = ? AND r.status = 'waiting' ORDER BY r.submitted_at DESC`,
     )
     .all(p.id);
   const mine = db.prepare(`SELECT * FROM tests WHERE owner_id = ? ORDER BY created_at DESC`).all(p.id).map(publicTest);
+  // One balance per currency: CKB and RUSD amounts never add up together.
+  const balances = {};
+  for (const x of payouts) balances[x.asset] = (balances[x.asset] || 0) + x.amount;
   return {
     handle: p.handle,
-    balance: payouts.reduce((sum, x) => sum + x.amount, 0),
+    balances,
     payouts,
     waiting,
     myTests: mine,
@@ -428,7 +443,7 @@ route("GET", /^\/api\/wallet$/, (req, res, p) => {
 route("GET", /^\/api\/payouts\/([\w-]+)$/, async (req, res, p, [id]) => {
   const payout = getPayout(id);
   if (!payout) throw new HttpError(404, "That payout doesn't exist.");
-  return { payout: publicPayout(payout), channel: await channelState().catch(() => null) };
+  return { payout: publicPayout(payout), channel: await channelState(payout.asset).catch(() => null) };
 });
 
 route("GET", /^\/api\/health$/, async () => {

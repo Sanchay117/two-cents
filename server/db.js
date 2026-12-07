@@ -72,4 +72,11 @@ db.exec(`
   );
 `);
 
+// Columns added after the first release. Each test and payout keeps the
+// currency it was made in, so switching PAYOUT_ASSET never rewrites history.
+for (const table of ["tests", "payouts"]) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!columns.includes("asset")) db.exec(`ALTER TABLE ${table} ADD COLUMN asset TEXT NOT NULL DEFAULT 'CKB'`);
+}
+
 export const now = () => Date.now();

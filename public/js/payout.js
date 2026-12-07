@@ -1,5 +1,5 @@
 // A payout's receipt, and what happened on the Fiber side to make it.
-import { $, api, ckb, esc, explorerTx, initChrome, noteHTML, short } from "/js/lib.js";
+import { $, api, esc, explorerTx, initChrome, money, noteHTML, short } from "/js/lib.js";
 
 initChrome();
 
@@ -7,8 +7,8 @@ const id = location.pathname.split("/").pop();
 
 try {
   const { payout: p, channel } = await api(`payouts/${id}`);
-  $("#title").textContent = `${p.isDemo ? "Demo payout: " : ""}${ckb(p.amount)} CKB to ${p.tester}`;
-  document.title = `${ckb(p.amount)} CKB to ${p.tester} · Two Cents`;
+  $("#title").textContent = `${p.isDemo ? "Demo payout: " : ""}${money(p.amount, p.asset)} to ${p.tester}`;
+  document.title = `${money(p.amount, p.asset)} to ${p.tester} · Two Cents`;
 
   if (p.status !== "paid") {
     $("#note").innerHTML = `<p class="notice">${p.status === "failed" ? `This payout failed: ${esc(p.error)}` : "This payout hasn't settled yet."}</p>`;
@@ -23,8 +23,8 @@ try {
     <div class="card stack">
       <p class="eyebrow">What happened</p>
       <ol class="tasks-list">
-        <li>Two Cents' wallet node, which holds testers' balances, made an invoice for ${ckb(p.amount)} CKB.</li>
-        <li>The payout node paid it over the Fiber channel between the two nodes. Fiber reported success after ${esc(p.settleMs ?? "?")} ms, for a fee of ${ckb(p.fee, 8)} CKB.</li>
+        <li>Two Cents' wallet node, which holds testers' balances, made an invoice for ${money(p.amount, p.asset)}${p.asset === "RUSD" ? ", a dollar stablecoin on CKB" : ""}.</li>
+        <li>The payout node paid it over the ${p.asset === "RUSD" ? "RUSD " : ""}Fiber channel between the two nodes. Fiber reported success after ${esc(p.settleMs ?? "?")} ms, for a fee of ${money(p.fee, p.asset, 8)}.</li>
         <li>Nothing was written on chain for this payment. ${opened}</li>
       </ol>
     </div>

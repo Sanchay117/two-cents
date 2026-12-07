@@ -1,6 +1,6 @@
 // Home page: the sample report with a real "approve and pay" button,
 // live numbers, and the latest payouts.
-import { $, ago, api, ckb, countTo, esc, explorerTx, initChrome, noteHTML, reportHTML, short, waveBand } from "/js/lib.js";
+import { $, ago, api, countTo, esc, explorerTx, initChrome, money, noteHTML, reportHTML, short, waveBand } from "/js/lib.js";
 
 initChrome();
 $("[data-hero-band]").innerHTML = waveBand({ lines: 18, amp: 58, height: 170, wavelength: 280 });
@@ -30,7 +30,7 @@ function renderProof() {
 function renderSample() {
   const { test, report, demoAmount } = overview.sample;
   const actions = `
-    <button class="btn copper" id="pay" type="button">Approve and pay ${ckb(demoAmount)} CKB</button>
+    <button class="btn copper" id="pay" type="button">Approve and pay ${money(demoAmount, overview.asset)}</button>
     <p class="pay-status" id="pay-status">This sends a real Fiber payment on CKB testnet. No sign-up.</p>
     <p class="small"><a href="/t/sample">See the founder's page for this test</a>, with three more reports and the flags that catch rushed ones.</p>`;
   // The sample has no real submission time, so none is shown.
@@ -50,9 +50,9 @@ async function pay() {
     const slot = $("#sample-slip .slip-receipt");
     slot.innerHTML = noteHTML(payout, after);
     status.innerHTML = before && after
-      ? `Paid. Two Cents' side of the channel went from ${ckb(before.payerBalance, 0)} to ${ckb(after.payerBalance, 0)} CKB.`
+      ? `Paid. Two Cents' side of the channel went from ${money(before.payerBalance, before.asset)} to ${money(after.payerBalance, after.asset)}.`
       : "Paid.";
-    button.textContent = `Pay another ${ckb(payout.amount)} CKB`;
+    button.textContent = `Pay another ${money(payout.amount, payout.asset)}`;
     slot.scrollIntoView({ behavior: "smooth", block: "nearest" });
     overview = await api("overview");
     renderProof();
@@ -90,7 +90,7 @@ function renderNumbers() {
 
   const c = o.channel;
   $("#channel-line").innerHTML = c
-    ? `The payout channel has ${ckb(c.payerBalance, 0)} CKB left to pay out. It was opened on chain in transaction <a class="mono" href="${explorerTx(c.fundingTx)}" target="_blank" rel="noopener">${short(c.fundingTx)}</a>.`
+    ? `The payout channel has ${money(c.payerBalance, c.asset, 0)} left to pay out. It was opened on chain in transaction <a class="mono" href="${explorerTx(c.fundingTx)}" target="_blank" rel="noopener">${short(c.fundingTx)}</a>.`
     : "";
 
   const isNew = (p) => listed.size > 0 && !listed.has(p.id);
@@ -103,7 +103,7 @@ function renderNumbers() {
       .map(
         (p) => `
       <a href="/p/${esc(p.id)}"${isNew(p) ? ' class="fresh"' : ""}>
-        <span class="amt">${ckb(p.amount)} CKB</span>
+        <span class="amt">${money(p.amount, p.asset)}</span>
         <span>${esc(p.tester)} <span class="muted">· ${what(p)}</span></span>
         <span class="ms">${esc(p.settleMs)} ms · ${esc(ago(p.settledAt))}</span>
       </a>`,
