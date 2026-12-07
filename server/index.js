@@ -101,7 +101,7 @@ function text(value, label, min, max) {
   return s;
 }
 
-// CKB and RUSD both have 8 decimal places: 1 CKB = 1 RUSD = 100,000,000 units.
+// CKB, RUSD and cWBTC all have 8 decimal places: 1 of any = 100,000,000 units.
 const toUnits = (n) => Math.round(Number(n) * 1e8);
 
 function testRow(id) {
@@ -223,8 +223,8 @@ const route = (method, pattern, handler) => api.push({ method, pattern, handler 
 
 // Every page asks who you are; the answer also says what Two Cents pays in.
 route("GET", /^\/api\/me$/, (req, res, p) => {
-  const { min, max, step } = ASSETS[PAYOUT_ASSET];
-  return { id: p.id, handle: p.handle, asset: PAYOUT_ASSET, reward: { min, max, step } };
+  const { min, max, step, suggested } = ASSETS[PAYOUT_ASSET];
+  return { id: p.id, handle: p.handle, asset: PAYOUT_ASSET, reward: { min, max, step, suggested } };
 });
 
 route("GET", /^\/api\/overview$/, async () => {
@@ -246,7 +246,7 @@ route("GET", /^\/api\/overview$/, async () => {
     .all()
     .map(publicPayout);
   // The nodes can be online with no channel in the payout currency yet
-  // (a RUSD channel not opened), so the page is told both.
+  // (a token channel not opened), so the page is told both.
   let channel = null;
   let nodesOnline = true;
   try {
@@ -432,7 +432,7 @@ route("GET", /^\/api\/wallet$/, (req, res, p) => {
     )
     .all(p.id);
   const mine = db.prepare(`SELECT * FROM tests WHERE owner_id = ? ORDER BY created_at DESC`).all(p.id).map(publicTest);
-  // One balance per currency: CKB and RUSD amounts never add up together.
+  // One balance per currency: amounts in different currencies never add up together.
   const balances = {};
   for (const x of payouts) balances[x.asset] = (balances[x.asset] || 0) + x.amount;
   return {

@@ -32,13 +32,30 @@ export const CKB_RPC_URL = process.env.CKB_RPC_URL || "https://testnet.ckbapp.de
 // Fiber invoices on testnet use the "Fibt" currency.
 export const CURRENCY = "Fibt";
 
-// What Two Cents pays testers in. Both use 8 decimal places, so amounts are
-// stored the same way: 100,000,000 units = 1 CKB or 1 RUSD.
-// - CKB:  CKB's own coin, over the CKB channel.
-// - RUSD: a dollar stablecoin on CKB (from Stable++), over a channel funded with
-//   RUSD. Fiber's testnet config already whitelists it.
+// What Two Cents can pay testers in. All use 8 decimal places, so amounts are
+// stored the same way: 100,000,000 units = 1 CKB, 1 RUSD or 1 cWBTC.
+// - CKB:   CKB's own coin, over the CKB channel.
+// - RUSD:  a dollar stablecoin on CKB (from Stable++), over a channel funded
+//          with RUSD. Fiber's testnet config already whitelists it.
+// - cWBTC: test bitcoin made for trying Fiber's token channels; Fiber's own
+//          stablecoin guide uses it now that testnet RUSD is hard to get.
+//          https://faucet-cwbtc.ckb.dev/ sends 100 to any testnet address.
+//          Not a stablecoin. Both nodes' configs must whitelist it.
+// demo: the home page payout. sample: a sample test's reward.
+// min, max, step, suggested: what a founder can offer per tester.
+// channelMin: the smallest channel the wallet node accepts on its own
+// (auto_accept_amount in its config), in whole tokens.
 export const ASSETS = {
-  CKB: { symbol: "CKB", udtScript: null, demo: 200_000_000n, sample: 200_000_000n, min: 1, max: 50, step: 1 },
+  CKB: {
+    symbol: "CKB",
+    udtScript: null,
+    demo: 200_000_000n,
+    sample: 200_000_000n,
+    min: 1,
+    max: 50,
+    step: 1,
+    suggested: 5,
+  },
   RUSD: {
     symbol: "RUSD",
     udtScript: {
@@ -52,10 +69,31 @@ export const ASSETS = {
     min: 0.1,
     max: 5,
     step: 0.05,
+    suggested: 1,
+    channelMin: 10,
+  },
+  cWBTC: {
+    symbol: "cWBTC",
+    udtScript: {
+      code_hash: "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+      hash_type: "type",
+      args: "0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000",
+    },
+    demo: 20_000n, // 0.0002
+    sample: 250_000n, // 0.0025
+    min: 0.0001,
+    max: 0.05,
+    step: 0.0001,
+    suggested: 0.001,
+    channelMin: 10,
   },
 };
 
-// Set PAYOUT_ASSET=RUSD once the RUSD channel is open (npm run fiber:channel -- --rusd 20).
-export const PAYOUT_ASSET = process.env.PAYOUT_ASSET === "RUSD" ? "RUSD" : "CKB";
+// Finds an asset by name, ignoring case ("cwbtc" works too).
+export const assetKey = (name) => Object.keys(ASSETS).find((k) => k.toLowerCase() === String(name ?? "").toLowerCase());
+
+// Set PAYOUT_ASSET=RUSD or cWBTC once a channel in that token is open
+// (npm run fiber:channel -- --asset cWBTC 20).
+export const PAYOUT_ASSET = assetKey(process.env.PAYOUT_ASSET) ?? "CKB";
 
 export const PORT = Number(process.env.PORT || 4317);

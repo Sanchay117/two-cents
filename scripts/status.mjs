@@ -1,28 +1,29 @@
-// Shows each local Fiber node: identity, peers, channels, and the CKB and RUSD
-// its address holds on chain.
+// Shows each local Fiber node: identity, peers, channels, and the CKB and
+// tokens (RUSD, cWBTC) its address holds on chain.
 import { readFileSync } from "node:fs";
 import { ccc } from "@ckb-ccc/core";
 import { ASSETS, FIBER_DIR, NODES } from "../server/config.js";
 import { big, fiberClient, sameScript } from "../server/fiber.js";
 
 const client = new ccc.ClientPublicTestnet();
-const RUSD = ASSETS.RUSD.udtScript;
+const TOKENS = Object.values(ASSETS).filter((a) => a.udtScript);
 const amount = (units) => (Number(big(units)) / 1e8).toLocaleString("en-US", { maximumFractionDigits: 8 });
-const symbol = (c) => (sameScript(c.funding_udt_type_script, RUSD) ? "RUSD" : c.funding_udt_type_script ? "UDT" : "CKB");
+const symbol = (c) => (Object.values(ASSETS).find((a) => sameScript(c.funding_udt_type_script, a.udtScript)) ?? { symbol: "UDT" }).symbol;
 
-// RUSD sits in cells that carry the RUSD type script; the amount is the first 16 bytes of each cell's data.
-const rusdType = ccc.Script.from({ codeHash: RUSD.code_hash, hashType: RUSD.hash_type, args: RUSD.args });
-async function rusdOnChain(lock) {
+// A token sits in cells that carry its type script; the amount is the first 16 bytes of each cell's data.
+async function tokenOnChain(lock, { udtScript: s }) {
+  const type = ccc.Script.from({ codeHash: s.code_hash, hashType: s.hash_type, args: s.args });
   let total = 0n;
-  for await (const cell of client.findCellsByLock(lock, rusdType)) total += ccc.udtBalanceFrom(cell.outputData);
+  for await (const cell of client.findCellsByLock(lock, type)) total += ccc.udtBalanceFrom(cell.outputData);
   return total;
 }
 
 for (const [role, node] of Object.entries(NODES)) {
   const address = readFileSync(`${FIBER_DIR}nodes/${role}/address.txt`, "utf8").trim();
   const { script } = await ccc.Address.fromString(address, client);
-  const [onChain, rusd] = await Promise.all([client.getBalance([script]), rusdOnChain(script)]);
-  console.log(`\n${role}  on-chain ${ccc.fixedPointToString(onChain)} CKB and ${amount(rusd)} RUSD  ${address}`);
+  const [onChain, ...tokens] = await Promise.all([client.getBalance([script]), ...TOKENS.map((t) => tokenOnChain(script, t))]);
+  const held = TOKENS.map((t, i) => `${amount(tokens[i])} ${t.symbol}`).join(", ");
+  console.log(`\n${role}  on-chain ${ccc.fixedPointToString(onChain)} CKB, ${held}  ${address}`);
   try {
     const fiber = fiberClient(node.rpcUrl);
     const info = await fiber.nodeInfo();

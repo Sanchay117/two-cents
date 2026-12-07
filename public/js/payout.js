@@ -5,6 +5,12 @@ initChrome();
 
 const id = location.pathname.split("/").pop();
 
+// A few words on the tokens a payout can be in, besides CKB.
+const ABOUT = {
+  RUSD: ", a dollar stablecoin on CKB",
+  cWBTC: ", test bitcoin on CKB made for trying Fiber's token channels",
+};
+
 try {
   const { payout: p, channel } = await api(`payouts/${id}`);
   $("#title").textContent = `${p.isDemo ? "Demo payout: " : ""}${money(p.amount, p.asset)} to ${p.tester}`;
@@ -23,8 +29,8 @@ try {
     <div class="card stack">
       <p class="eyebrow">What happened</p>
       <ol class="tasks-list">
-        <li>Two Cents' wallet node, which holds testers' balances, made an invoice for ${money(p.amount, p.asset)}${p.asset === "RUSD" ? ", a dollar stablecoin on CKB" : ""}.</li>
-        <li>The payout node paid it over the ${p.asset === "RUSD" ? "RUSD " : ""}Fiber channel between the two nodes. Fiber reported success after ${esc(p.settleMs ?? "?")} ms, for a fee of ${money(p.fee, p.asset, 8)}.</li>
+        <li>Two Cents' wallet node, which holds testers' balances, made an invoice for ${money(p.amount, p.asset)}${ABOUT[p.asset] ?? ""}.</li>
+        <li>The payout node paid it over the ${p.asset === "CKB" ? "" : `${esc(p.asset)} `}Fiber channel between the two nodes. Fiber reported success after ${esc(p.settleMs ?? "?")} ms, for a fee of ${money(p.fee, p.asset, 8)}.</li>
         <li>Nothing was written on chain for this payment. ${opened}</li>
       </ol>
     </div>

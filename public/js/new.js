@@ -1,15 +1,12 @@
 // Post a test: the form, and a running total of what it would cost.
-import { $, api, initChrome, me } from "/js/lib.js";
+import { $, api, initChrome, me, num } from "/js/lib.js";
 
 initChrome();
 
 const form = $("#form");
 const PLATFORM_FEE = 0.428; // Prolific's listed fee for companies, linked on the page
 let asset = "CKB"; // what Two Cents pays testers in; the server says which
-const fmt = (n) =>
-  asset === "RUSD"
-    ? n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    : n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+const fmt = (n) => num(Math.round(n * 1e8), asset);
 
 function values() {
   const f = new FormData(form);
@@ -35,13 +32,14 @@ function renderCost() {
     <div class="cost-row"><span>The same payouts with a 42.8% platform fee</span><b>${fmt(total * (1 + PLATFORM_FEE))} ${asset}</b></div>`;
 }
 
-// The reward field follows the payout currency: 1 to 50 CKB, or 0.10 to 5 RUSD.
+// The reward field follows the payout currency: 1 to 50 CKB, 0.10 to 5 RUSD,
+// or 0.0001 to 0.05 cWBTC.
 me()
   .then((person) => {
     asset = person.asset;
     const input = form.elements.reward;
     Object.assign(input, { min: person.reward.min, max: person.reward.max, step: person.reward.step });
-    if (asset === "RUSD") input.value = "1.00";
+    input.value = String(person.reward.suggested);
     $("#reward-unit").textContent = asset;
     $("#reward-range").textContent = `${fmt(person.reward.min)} to ${fmt(person.reward.max)}`;
     renderCost();

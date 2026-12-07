@@ -13,7 +13,7 @@ function block(title, rows, empty) {
 
 try {
   const w = await api("wallet");
-  // One line per currency: CKB and RUSD never add up together.
+  // One line per currency: amounts in different currencies never add up together.
   const balances = Object.entries(w.balances);
   $("#balance").innerHTML = balances.length
     ? balances.map(([asset, units]) => `<div>${num(units, asset)} <span class="small">${esc(asset)}</span></div>`).join("")

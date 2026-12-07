@@ -92,7 +92,7 @@ function renderNumbers() {
 
   const c = o.channel;
   $("#channel-line").innerHTML = c
-    ? `The payout channel has ${money(c.payerBalance, c.asset, 0)} left to pay out. It was opened on chain in transaction <a class="mono" href="${explorerTx(c.fundingTx)}" target="_blank" rel="noopener">${short(c.fundingTx)}</a>.`
+    ? `The payout channel has ${money(c.payerBalance, c.asset)} left to pay out. It was opened on chain in transaction <a class="mono" href="${explorerTx(c.fundingTx)}" target="_blank" rel="noopener">${short(c.fundingTx)}</a>.`
     : "";
 
   const isNew = (p) => listed.size > 0 && !listed.has(p.id);

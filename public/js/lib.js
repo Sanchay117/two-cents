@@ -33,15 +33,19 @@ export function ckb(shannons, maxDigits = 2) {
   return (Number(shannons || 0) / 1e8).toLocaleString("en-US", { maximumFractionDigits: maxDigits });
 }
 
-// Any payout amount. CKB and RUSD both come in 1/100,000,000ths. RUSD is a
-// dollar stablecoin, so it always shows cents: "0.25 RUSD".
-export function num(units, asset = "CKB", maxDigits = 2) {
-  const n = Number(units || 0) / 1e8;
-  return asset === "RUSD"
-    ? n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, maxDigits) })
-    : n.toLocaleString("en-US", { maximumFractionDigits: maxDigits });
+// Any payout amount. CKB, RUSD and cWBTC all come in 1/100,000,000ths.
+// Each shows its own decimal places, [at least, at most]: RUSD is a dollar
+// stablecoin, so it always shows cents ("0.25 RUSD"), and cWBTC payouts are
+// small fractions ("0.0002 cWBTC"). A fee can ask for more places.
+const PLACES = { CKB: [0, 2], RUSD: [2, 2], cWBTC: [0, 4] };
+export function num(units, asset = "CKB", maxDigits = 0) {
+  const [least, most] = PLACES[asset] ?? [0, 8];
+  return (Number(units || 0) / 1e8).toLocaleString("en-US", {
+    minimumFractionDigits: least,
+    maximumFractionDigits: Math.max(least, most, maxDigits),
+  });
 }
-export const money = (units, asset = "CKB", maxDigits = 2) => `${num(units, asset, maxDigits)} ${asset}`;
+export const money = (units, asset = "CKB", maxDigits = 0) => `${num(units, asset, maxDigits)} ${asset}`;
 
 export function duration(seconds) {
   if (seconds === null || seconds === undefined) return "unknown";
@@ -91,9 +95,9 @@ let mePromise;
 export const me = () => (mePromise ??= api("me"));
 
 // Fills every [data-me] element with the visitor's name, and [data-asset] with
-// what Two Cents pays in (CKB or RUSD). Elements marked data-when-asset="RUSD"
-// only show while payouts are in RUSD. Call it again after rendering new
-// markup that contains one.
+// what Two Cents pays in (CKB, RUSD or cWBTC). Elements marked
+// data-when-asset="RUSD" only show while payouts are in RUSD. Call it again
+// after rendering new markup that contains one.
 export function fillMe(root = document) {
   me()
     .then((person) => {
@@ -249,7 +253,7 @@ export function noteHTML(payout, channel, { animate = true, link = true } = {}) 
         ? "for a sample report (a demo payout)"
         : "";
   const asset = payout.asset || "CKB";
-  const left = channel ? money(channel.payerBalance, channel.asset, 0) : "unknown";
+  const left = channel ? money(channel.payerBalance, channel.asset) : "unknown";
   return `
     <article class="note${animate ? " printing" : ""}" aria-label="Payout receipt">
       <div class="note-inner">
