@@ -404,3 +404,18 @@ test("a hand-set cookie can't make you one of the sample people", async () => {
     assert.match(check.body.error, /nothing to withdraw/);
   }
 });
+
+// ---------- tests and reports ----------
+
+test("declining a report frees its place for another tester", async () => {
+  const app = await shared();
+  const founder = app.visitor();
+  const testId = await postTest(founder, { slots: 1 });
+  const first = await sendReport(app.visitor(), testId);
+  assert.equal(first.status, 200, first.body?.error);
+  assert.equal((await founder.post(`/api/reports/${first.body.id}/decline`)).status, 200);
+
+  const second = await sendReport(app.visitor(), testId);
+  assert.equal(second.status, 200, second.body?.error);
+  assert.match((await sendReport(app.visitor(), testId)).body.error, /full/); // and then it's full
+});

@@ -54,7 +54,7 @@ async function load() {
     (t) => `
       <a href="/t/${esc(t.id)}">
         <span>${esc(t.appName)} <span class="muted small">· posted ${esc(ago(t.createdAt))}</span></span>
-        <span class="right">${t.reports} of ${t.slots} reports · ${t.paid} paid</span>
+        <span class="right">${t.slots - t.slotsLeft} of ${t.slots} spots taken · ${t.paid} paid</span>
       </a>`,
   );
   $("#lists").innerHTML = [

@@ -76,7 +76,7 @@ function renderOwner() {
           <p class="eyebrow">This test</p>
           <div class="cost">
             <div class="cost-row"><span>Pay per tester</span><b>${money(t.reward, t.asset)}</b></div>
-            <div class="cost-row"><span>Reports in</span><b id="count"></b></div>
+            <div class="cost-row"><span>Spots taken</span><b id="count"></b></div>
             <div class="cost-row"><span>Paid so far</span><b id="paid-total"></b></div>
           </div>
         </div>
@@ -131,7 +131,9 @@ function renderReports() {
 function renderTotals() {
   const t = state.test;
   const paid = state.reports.filter((r) => r.status === "paid" && r.payout);
-  $("#count").textContent = `${state.reports.length} of ${t.slots}`;
+  // A declined report gives its spot back to the next tester.
+  const taken = state.reports.filter((r) => r.status !== "declined").length;
+  $("#count").textContent = `${taken} of ${t.slots}`;
   $("#paid-total").textContent = money(paid.reduce((sum, r) => sum + r.payout.amount, 0), t.asset);
 }
 

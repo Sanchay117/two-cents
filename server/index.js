@@ -117,9 +117,12 @@ function testRow(id) {
 }
 
 function publicTest(test) {
+  // A declined report gives its place back, so the founder still gets as
+  // many testers as they asked for.
   const counts = db
     .prepare(
-      `SELECT COUNT(*) AS reports, SUM(status = 'paid') AS paid FROM reports WHERE test_id = ?`,
+      `SELECT COUNT(*) AS reports, SUM(status = 'paid') AS paid, SUM(status != 'declined') AS taken
+       FROM reports WHERE test_id = ?`,
     )
     .get(test.id);
   const owner = db.prepare(`SELECT handle FROM people WHERE id = ?`).get(test.owner_id);
@@ -134,7 +137,7 @@ function publicTest(test) {
     slots: test.slots,
     reports: counts.reports,
     paid: counts.paid || 0,
-    slotsLeft: Math.max(0, test.slots - counts.reports),
+    slotsLeft: Math.max(0, test.slots - (counts.taken || 0)),
     isSample: !!test.is_sample,
     owner: owner?.handle,
     createdAt: test.created_at,
