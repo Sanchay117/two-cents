@@ -216,7 +216,8 @@ function visitor(base, ip, { https = false } = {}) {
       "x-forwarded-proto": https ? "https" : undefined,
       cookie: cookie || undefined,
       "content-type": body ? "application/json" : undefined,
-      origin: body ? base : undefined, // a browser says which page sent a POST
+      // A browser says which site sent a POST.
+      origin: body ? (https ? base.replace("http:", "https:") : base) : undefined,
       ...headers,
     };
     const res = await fetch(`${base}${path}`, {
@@ -403,6 +404,56 @@ test("a hand-set cookie can't make you one of the sample people", async () => {
     const check = await v.post("/api/withdraw/check", { invoice: app.fiber.testerInvoice({ amount: CKB }) });
     assert.match(check.body.error, /nothing to withdraw/);
   }
+});
+
+// ---------- other sites ----------
+
+test("a POST from another site is refused before anything happens", async () => {
+  const app = await shared();
+  // Any other site, a neighbour on sslip.io (the same site, to a browser), or a sandboxed frame.
+  for (const origin of ["https://evil.example", "https://1-2-3-4.sslip.io", "null"]) {
+    const r = await app.visitor().post("/api/tests", TEST, { origin });
+    assert.equal(r.status, 403, origin);
+    assert.equal(r.setCookie, null); // not even a visitor was made
+  }
+  // No Origin at all, like curl: let through.
+  const r = await app.visitor().post("/api/tests", TEST, { origin: undefined });
+  assert.equal(r.status, 200, r.body?.error);
+});
+
+test("over HTTPS the cookie is __Host-tc, and cookies other sites plant are ignored", async () => {
+  const app = await shared();
+  const someone = app.visitor({ https: true });
+  const first = await someone.get("/api/me");
+  assert.match(first.setCookie, /^__Host-tc=[0-9a-f-]{36}; Path=\/; Max-Age=31536000; HttpOnly; SameSite=Lax; Secure$/);
+  assert.equal((await someone.get("/api/me")).body.id, first.body.id);
+  assert.equal((await someone.post("/api/tests", TEST)).status, 200);
+
+  // A neighbour on sslip.io can set a plain tc cookie for the whole domain,
+  // here holding someone's id. It's ignored, alone or beside a visitor's own.
+  const planted = `tc=${first.body.id}`;
+  const fresh = app.visitor({ https: true });
+  fresh.cookie = planted;
+  assert.notEqual((await fresh.get("/api/me")).body.id, first.body.id);
+  const victim = app.visitor({ https: true });
+  const own = (await victim.get("/api/me")).body.id;
+  victim.cookie = `${planted}; ${victim.cookie}`;
+  assert.equal((await victim.get("/api/me")).body.id, own);
+  // A cookie the server can't decode doesn't break the site either.
+  victim.cookie = `junk=%E0%A4%A; ${victim.cookie}`;
+  assert.equal((await victim.get("/api/me")).body.id, own);
+});
+
+test("responses forbid type sniffing and framing; over HTTPS they ask for HTTPS from then on", async () => {
+  const app = await shared();
+  for (const path of ["/", "/js/lib.js", "/api/me", "/nope"]) {
+    const res = await fetch(`${app.base}${path}`);
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff", path);
+    assert.equal(res.headers.get("x-frame-options"), "DENY", path);
+    assert.equal(res.headers.get("strict-transport-security"), null, path);
+  }
+  const res = await fetch(`${app.base}/`, { headers: { "x-forwarded-proto": "https" } });
+  assert.equal(res.headers.get("strict-transport-security"), "max-age=31536000");
 });
 
 // ---------- tests and reports ----------

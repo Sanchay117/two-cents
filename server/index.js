@@ -44,13 +44,20 @@ function newHandle() {
   return `Stranger ${s}`;
 }
 
+// Values are taken as they are, never decoded: ours are plain UUIDs, and a
+// malformed cookie set by another site must not break the request.
 function cookies(req) {
   const out = {};
   for (const part of (req.headers.cookie || "").split(";")) {
     const [k, ...v] = part.trim().split("=");
-    if (k) out[k] = decodeURIComponent(v.join("="));
+    if (k) out[k] = v.join("=");
   }
   return out;
+}
+
+// Whether the visitor came over HTTPS. Only our own proxy can say so.
+function isHttps(req) {
+  return TRUST_PROXY && req.headers["x-forwarded-proto"] === "https";
 }
 
 // Visitor ids are the random UUIDs minted below. A cookie holding anything
@@ -58,17 +65,34 @@ function cookies(req) {
 // nobody can step into a sample person (and their demo money) or the house.
 const MINTED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+// Over HTTPS the cookie is called __Host-tc. Browsers take a cookie with
+// that name only from this exact host, so another site under the same
+// domain (any other *.sslip.io host) can't plant its own id in a visitor's
+// browser and collect what they earn. Plain http, on your own machine,
+// uses tc.
 function me(req, res) {
-  const id = cookies(req).tc;
+  const name = isHttps(req) ? "__Host-tc" : "tc";
+  const id = cookies(req)[name];
   if (id && MINTED_ID.test(id)) {
     const person = db.prepare(`SELECT * FROM people WHERE id = ?`).get(id);
     if (person) return person;
   }
   const person = { id: randomUUID(), handle: newHandle(), created_at: now() };
   db.prepare(`INSERT INTO people (id, handle, created_at) VALUES (?, ?, ?)`).run(person.id, person.handle, person.created_at);
-  const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
-  res.setHeader("Set-Cookie", `tc=${person.id}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`);
+  const secure = isHttps(req) ? "; Secure" : "";
+  res.setHeader("Set-Cookie", `${name}=${person.id}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`);
   return person;
+}
+
+// Browsers name the site that sent a request in its Origin header. Changes
+// (every POST) are taken only from Two Cents' own pages, so a page on any
+// other site can't approve, withdraw or post in a visitor's name. That
+// includes a neighbour on sslip.io, which browsers count as the same site
+// and send our cookie to. Today's browsers send Origin with every POST; a
+// request without one (curl, a script) is let through.
+function fromAnotherSite(req) {
+  const origin = req.headers.origin;
+  return origin !== undefined && origin !== `${isHttps(req) ? "https" : "http"}://${req.headers.host}`;
 }
 
 // ---------- helpers ----------
@@ -557,9 +581,18 @@ async function serveFile(res, file) {
 }
 
 const server = createServer(async (req, res) => {
+  // Browsers mustn't guess a file's type, and no other site may show these
+  // pages in a frame, where a hidden click could approve a payout. Over
+  // HTTPS, browsers are asked to use nothing else here for a year.
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  if (isHttps(req)) res.setHeader("Strict-Transport-Security", "max-age=31536000");
   const url = new URL(req.url, "http://localhost");
   try {
     if (url.pathname.startsWith("/api/")) {
+      if (req.method !== "GET" && req.method !== "HEAD" && fromAnotherSite(req)) {
+        throw new HttpError(403, "Two Cents only takes changes from its own pages.");
+      }
       const person = me(req, res);
       for (const r of api) {
         const match = r.method === req.method && url.pathname.match(r.pattern);
