@@ -221,21 +221,30 @@ function clientIp(req) {
   return req.socket.remoteAddress;
 }
 
-// Demo payouts (the sample report, and reports on sample tests) are rate
-// limited so one visitor can't drain the channel.
-const demoHits = new Map();
-function allowDemo(ip) {
-  const t = now();
-  if (demoHits.size > 5_000) {
-    for (const [key, list] of demoHits) if (t - list.at(-1) > 3_600_000) demoHits.delete(key);
-  }
-  const hits = (demoHits.get(ip) || []).filter((h) => t - h < 3_600_000);
-  if (hits.length && t - hits[hits.length - 1] < 3_000) return false;
-  if (hits.length >= 30) return false;
-  hits.push(t);
-  demoHits.set(ip, hits);
-  return true;
+// Rate limits by address: at most perHour in any hour, and at least gapMs
+// apart. A new cookie is free to get, a new address isn't. Kept in memory,
+// so a restart clears them.
+function limiter({ gapMs, perHour }) {
+  const seen = new Map();
+  return (ip) => {
+    const t = now();
+    if (seen.size > 5_000) {
+      for (const [key, list] of seen) if (t - list.at(-1) > 3_600_000) seen.delete(key);
+    }
+    const hits = (seen.get(ip) || []).filter((h) => t - h < 3_600_000);
+    if (hits.length && t - hits.at(-1) < gapMs) return false;
+    if (hits.length >= perHour) return false;
+    hits.push(t);
+    seen.set(ip, hits);
+    return true;
+  };
 }
+
+// Demo payouts (the sample report, and reports on sample tests), so one
+// visitor can't drain the channel.
+const allowDemo = limiter({ gapMs: 3_000, perHour: 30 });
+// Posting tests, so one visitor can't bury the list.
+const allowPost = limiter({ gapMs: 0, perHour: 10 });
 
 // ---------- API ----------
 
@@ -302,13 +311,15 @@ route("GET", /^\/api\/overview$/, async () => {
   };
 });
 
-// Real tests and the sample tests anyone can take (not Kopi Ledger, whose app
-// doesn't exist). The page puts real open tests first.
+// The newest real tests, then the sample tests anyone can take (not Kopi
+// Ledger, whose app doesn't exist). The samples are read apart from the
+// rest, so no number of new tests can push them off the list. The page puts
+// real open tests first.
 route("GET", /^\/api\/tests$/, () =>
-  db
-    .prepare(`SELECT * FROM tests WHERE id != ? ORDER BY created_at DESC LIMIT 60`)
-    .all(SAMPLE.testId)
-    .map(publicTest),
+  [
+    ...db.prepare(`SELECT * FROM tests WHERE is_sample = 0 ORDER BY created_at DESC LIMIT 60`).all(),
+    ...db.prepare(`SELECT * FROM tests WHERE is_sample = 1 AND id != ? ORDER BY rowid`).all(SAMPLE.testId),
+  ].map(publicTest),
 );
 
 route("POST", /^\/api\/tests$/, async (req, res, p) => {
@@ -325,6 +336,10 @@ route("POST", /^\/api\/tests$/, async (req, res, p) => {
   if (!(reward >= min && reward <= max)) throw new HttpError(400, `Pay between ${min} and ${max} ${PAYOUT_ASSET} per tester.`);
   const slots = Number(body.slots);
   if (!(Number.isInteger(slots) && slots >= 1 && slots <= 10)) throw new HttpError(400, "Ask for 1 to 10 testers.");
+  // Checked last, so a form sent back for a fix doesn't count.
+  if (!allowPost(clientIp(req))) {
+    throw new HttpError(429, "Only so many tests can be posted in an hour from one place. Try again later.");
+  }
   const id = randomUUID().slice(0, 8);
   db.prepare(
     `INSERT INTO tests (id, owner_id, app_name, app_url, pitch, tasks, reward, asset, slots, created_at)

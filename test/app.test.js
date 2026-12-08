@@ -419,3 +419,25 @@ test("declining a report frees its place for another tester", async () => {
   assert.equal(second.status, 200, second.body?.error);
   assert.match((await sendReport(app.visitor(), testId)).body.error, /full/); // and then it's full
 });
+
+test("the sample tests stay on the list however many tests are posted", async () => {
+  const app = await shared();
+  // One more than the list shows, each from its own address.
+  for (let i = 0; i < 61; i++) await postTest(app.visitor(), { appName: `Crowd ${i}` });
+  const list = (await app.visitor().get("/api/tests")).body;
+  assert.equal(list.length, 60 + 3);
+  assert.deepEqual(
+    list.filter((t) => t.isSample).map((t) => t.id),
+    ["sample-explorer", "sample-docs", "sample-excalidraw"],
+  );
+});
+
+test("one address can post only so many tests an hour", async () => {
+  const app = await shared();
+  const founder = app.visitor();
+  for (let i = 0; i < 10; i++) await postTest(founder);
+  const r = await founder.post("/api/tests", TEST);
+  assert.equal(r.status, 429);
+  assert.match(r.body.error, /from one place/);
+  await postTest(app.visitor()); // anyone else still can
+});
