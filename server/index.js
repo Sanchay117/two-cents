@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { randomUUID, randomInt } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-import { ASSETS, HOST, PAYOUT_ASSET, PORT, ROOT_DIR, TRUST_PROXY } from "./config.js";
+import { ASSETS, HOST, PAYOUT_ASSET, PORT, ROOT_DIR, SAMPLE_PAYOUTS_PER_DAY, TRUST_PROXY } from "./config.js";
 import { balanceOf, db, now } from "./db.js";
 import { channelState, getPayout, payTester, payer, wallet } from "./payouts.js";
 import { DEMO_AMOUNT, SAMPLE, isFounderSample, seedSample } from "./seed.js";
@@ -270,6 +270,20 @@ const allowDemo = limiter({ gapMs: 3_000, perHour: 30 });
 // Posting tests, so one visitor can't bury the list.
 const allowPost = limiter({ gapMs: 0, perHour: 10 });
 
+// Reports on the sample tests anyone can take, in the last 24 hours, not
+// counting any whose payment failed. Reports are counted, not payouts: a
+// report is saved in the same step as this check, while its payment waits
+// its turn in the queue, so many at once can't all slip under the limit.
+function sampleReportsToday() {
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM reports r JOIN tests t ON t.id = r.test_id
+       WHERE t.is_sample = 1 AND t.id != ? AND r.submitted_at > ?
+         AND NOT EXISTS (SELECT 1 FROM payouts p WHERE p.report_id = r.id AND p.status = 'failed')`,
+    )
+    .get(SAMPLE.testId, now() - 86_400_000).n;
+}
+
 // ---------- API ----------
 
 const api = [];
@@ -411,9 +425,18 @@ route("POST", /^\/api\/tests\/([\w-]+)\/report$/, async (req, res, p, [id]) => {
   const answers = body.answers.map((a, i) => text(a, `Your answer to task ${i + 1}`, 2, 1000));
   const confusion = text(body.confusion, "The thing that confused you", 5, 1000);
   const device = text(body.device || "unknown device", "Device", 1, 80);
-  // Checked before saving, so a tester who hits the limit can send again later.
-  if (test.is_sample && !allowDemo(clientIp(req))) {
-    throw new HttpError(429, "Sample tests pay out a limited number of times an hour from one place. Try again in a few minutes.");
+  // Checked before saving, so a tester who hits a limit can send again later.
+  // The day's limit goes first, so it doesn't use up the address's.
+  if (test.is_sample) {
+    if (sampleReportsToday() >= SAMPLE_PAYOUTS_PER_DAY) {
+      throw new HttpError(
+        429,
+        `Sample tests pay for at most ${SAMPLE_PAYOUTS_PER_DAY} reports a day, and today's are used up. Try again later.`,
+      );
+    }
+    if (!allowDemo(clientIp(req))) {
+      throw new HttpError(429, "Sample tests pay out a limited number of times an hour from one place. Try again in a few minutes.");
+    }
   }
   const started = db.prepare(`SELECT started_at FROM starts WHERE test_id = ? AND tester_id = ?`).get(id, p.id);
   const startedAt = started?.started_at || now();

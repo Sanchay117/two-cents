@@ -131,6 +131,11 @@ export const HOST = process.env.HOST || undefined;
 // entry, the one the proxy added.
 export const TRUST_PROXY = process.env.TRUST_PROXY === "1";
 
+// Sample tests pay anyone who sends a report, out of Two Cents' own channel.
+// On top of the limit per address, they pay for at most this many reports in
+// any 24 hours, across everyone.
+export const SAMPLE_PAYOUTS_PER_DAY = Number(process.env.SAMPLE_PAYOUTS_PER_DAY || 100);
+
 // How long a payout or withdrawal request waits for Fiber to settle before
 // answering "still settling". The payment carries on, and is checked every
 // 5 seconds until Fiber says how it ended. The tests shorten it.

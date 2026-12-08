@@ -331,6 +331,21 @@ test("the demo button pays one address at most every few seconds", async () => {
   assert.equal((await v.post("/api/demo/pay")).status, 429);
 });
 
+test("sample tests stop paying for the day after their limit, across everyone", async () => {
+  const app = await startApp({ SAMPLE_PAYOUTS_PER_DAY: "2" });
+  // A report whose payment failed cost nothing, so it doesn't count.
+  app.fiber.nextPayment({ fail: "Payment failed: no route" });
+  assert.ok((await sendReport(app.visitor(), "sample-docs")).body.payoutError);
+  for (const testId of ["sample-docs", "sample-explorer"]) {
+    const r = await sendReport(app.visitor(), testId);
+    assert.equal(r.status, 200, r.body?.error);
+  }
+  const refused = await sendReport(app.visitor(), "sample-excalidraw");
+  assert.equal(refused.status, 429);
+  assert.match(refused.body.error, /at most 2 reports a day/);
+  assert.equal(app.fiber.sent.length, 2);
+});
+
 // ---------- withdrawals ----------
 
 test("withdrawing: refusals in plain words, then a payment whose fee comes off the balance", async () => {
