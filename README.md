@@ -28,7 +28,7 @@ Not yet:
 - Withdrawing without running a node. Until you withdraw, Two Cents holds your earnings.
 - Dollar payouts. Paying in RUSD, a dollar stablecoin, uses the same code as cWBTC, but testnet RUSD can't be had right now: the Stable++ faucet's claims fail, and minting RUSD on testnet needs about 110,000 CKB of collateral. See [Paying in a token](#paying-in-a-token).
 - Fiber's Hosted LSP, which would let testers keep their own keys on their phone.
-- Accounts. A visitor is a random name in a cookie. Abuse limits are light: reports that took under a minute, repeat themselves or copy another report are flagged for the founder, a tester gets at most 50 CKB (or 5 RUSD) per test, a test takes at most 10 testers, and demo payouts are rate limited per IP.
+- Accounts. A visitor is a random name in a cookie, so abuse limits are light. Reports that took under a minute, repeat themselves or copy another report are flagged for the founder, and declining one frees its spot. A tester gets at most 50 CKB (or 5 RUSD) per test, and a test takes at most 10 testers. One address can post 10 tests an hour and get 30 demo payouts an hour, and sample tests pay for at most 100 reports a day across everyone.
 
 ## Run it locally
 
@@ -84,7 +84,7 @@ Open <http://127.0.0.1:4317>. `npm run fiber:status` shows each node's balance, 
 npm test
 ```
 
-Runs the server against a fake pair of Fiber nodes and checks the rules that move money: a report is paid once, a slow payment stays pending, withdrawals refuse bad invoices and take only the fees charged, and recycling leaves what real people earned. It needs no nodes or funding.
+Runs the server against a fake pair of Fiber nodes and checks the rules that move money: a report is paid once, a slow payment stays pending, withdrawals refuse bad invoices and take only the fees charged, and recycling leaves what real people earned. It also checks the limits above and the protections in [Visitors and other sites](#visitors-and-other-sites). It needs no nodes or funding, and takes about 12 seconds.
 
 `.fiber/` holds the nodes' private keys. It is in `.gitignore`; never commit it.
 
@@ -168,6 +168,14 @@ The tester's node needs a channel with room to receive the amount. A channel ope
 
 Demo payouts go to made-up sample testers, so that money is owed to nobody. Every 5 minutes, if the wallet node holds 200 CKB more than it owes real people, it pays the extra back to the payer node over the same channel, so demos can't drain it. The first time this ran it sent 41 CKB back in 20 ms.
 
+## Visitors and other sites
+
+There are no accounts. On a visitor's first visit the server makes a random id and keeps it in a cookie, and it accepts only ids it made. Without a domain the site lives on an `sslip.io` address, and browsers treat every `*.sslip.io` address as one site, so another page there could post with a visitor's cookie or plant a cookie of its own. So:
+
+- Over HTTPS the cookie is `__Host-tc`, which browsers accept only from this exact host. Plain http on your own machine uses `tc`.
+- A POST whose `Origin` header names another site is refused before anything happens.
+- No other site can show the pages in a frame (`X-Frame-Options: DENY`), and over HTTPS browsers are told to keep to HTTPS (HSTS).
+
 ## Code
 
 | Path | What it is |
@@ -183,4 +191,4 @@ Demo payouts go to made-up sample testers, so that money is owed to nobody. Ever
 | `deploy/` | Put it on an Ubuntu server: setup, push, systemd services, Caddy |
 | `test/app.test.js` | `npm test`: the real server against a fake pair of Fiber nodes |
 
-Settings, all optional: `PORT` (4317), `HOST` (`127.0.0.1` on a server, so only the proxy can reach the app; every interface by default), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `TRUST_PROXY` (`1` only behind your own reverse proxy, so the demo rate limit sees visitors' real addresses), `RECYCLE_AT` (when to pay demo money back to the payer, in whole tokens of the payout currency; 200 CKB by default), `SETTLE_WAIT_MS` (how long a request waits for a payment before saying it's still settling; 30000), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `FIBER_HUB_PUBKEY` (the public node withdrawals leave through; CkbaNode-1 by default), `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.
+Settings, all optional: `PORT` (4317), `HOST` (`127.0.0.1` on a server, so only the proxy can reach the app; every interface by default), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `TRUST_PROXY` (`1` only behind your own reverse proxy, so the limits per address see visitors' real addresses and the app knows which requests came over HTTPS), `RECYCLE_AT` (when to pay demo money back to the payer, in whole tokens of the payout currency; 200 CKB by default), `SAMPLE_PAYOUTS_PER_DAY` (how many reports the sample tests pay for in any 24 hours, across everyone; 100), `SETTLE_WAIT_MS` (how long a request waits for a payment before saying it's still settling; 30000), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `FIBER_HUB_PUBKEY` (the public node withdrawals leave through; CkbaNode-1 by default), `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.
