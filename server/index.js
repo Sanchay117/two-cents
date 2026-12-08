@@ -270,16 +270,16 @@ const allowDemo = limiter({ gapMs: 3_000, perHour: 30 });
 // Posting tests, so one visitor can't bury the list.
 const allowPost = limiter({ gapMs: 0, perHour: 10 });
 
-// Reports on the sample tests anyone can take, in the last 24 hours, not
-// counting any whose payment failed. Reports are counted, not payouts: a
-// report is saved in the same step as this check, while its payment waits
-// its turn in the queue, so many at once can't all slip under the limit.
+// Reports on the sample tests anyone can take, in the last 24 hours. One whose
+// payment failed is dropped (see markFailed in payouts.js), so it doesn't
+// count. Reports are counted, not payouts: a report is saved in the same step
+// as this check, while its payment waits its turn in the queue, so many at
+// once can't all slip under the limit.
 function sampleReportsToday() {
   return db
     .prepare(
       `SELECT COUNT(*) AS n FROM reports r JOIN tests t ON t.id = r.test_id
-       WHERE t.is_sample = 1 AND t.id != ? AND r.submitted_at > ?
-         AND NOT EXISTS (SELECT 1 FROM payouts p WHERE p.report_id = r.id AND p.status = 'failed')`,
+       WHERE t.is_sample = 1 AND t.id != ? AND r.submitted_at > ?`,
     )
     .get(SAMPLE.testId, now() - 86_400_000).n;
 }
@@ -450,18 +450,31 @@ route("POST", /^\/api\/tests\/([\w-]+)\/report$/, async (req, res, p, [id]) => {
   // one straight away. It counts as a demo payout, never as a real one.
   let payoutError = null;
   if (test.is_sample) {
-    await payTester({
-      testerId: p.id,
-      reportId,
-      amount: test.reward,
-      asset: test.asset,
-      description: `Two Cents sample test: ${test.app_name}`,
-      isDemo: true,
-    }).catch((err) => {
-      payoutError = /fetch failed|ECONNREFUSED/.test(String(err.cause || err.message))
-        ? "The Fiber nodes are offline right now."
-        : err.message;
-    });
+    try {
+      await payTester({
+        testerId: p.id,
+        reportId,
+        amount: test.reward,
+        asset: test.asset,
+        description: `Two Cents sample test: ${test.app_name}`,
+        isDemo: true,
+      });
+    } catch (err) {
+      // Slow isn't failed: the report stays, and is paid once Fiber confirms it.
+      if (err.status !== 504) {
+        // The report was dropped with the failed payout, so it can be sent again.
+        const why = /fetch failed|ECONNREFUSED/.test(String(err.cause || err.message))
+          ? "The Fiber nodes are offline right now."
+          : err.status === 503
+            ? err.message
+            : "The payment didn't go through.";
+        throw new HttpError(
+          503,
+          `${why} Nothing was paid, and your report wasn't saved. Your answers are still here, so you can send it again later.`,
+        );
+      }
+      payoutError = err.message;
+    }
   }
   return { ...publicReport(db.prepare(`SELECT * FROM reports WHERE id = ?`).get(reportId)), payoutError };
 });

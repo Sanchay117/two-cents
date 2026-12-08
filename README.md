@@ -150,7 +150,7 @@ browser --HTTP--> server (node:http, SQLite)
 2. The payer node pays it (`send_payment`).
 3. The server polls `get_payment` until the status is `Success`, then stores the payment hash, fee and settle time.
 
-Payouts run one at a time, and a report is paid once: a second approval (another tab, a double click) is refused, and the database allows one pending or paid payout per report. A payment still in flight after 30 seconds stays pending until Fiber reports how it ended, instead of being marked failed.
+Payouts run one at a time, and a report is paid once: a second approval (another tab, a double click) is refused, and the database allows one pending or paid payout per report. A payment still in flight after 30 seconds stays pending until Fiber reports how it ended, instead of being marked failed. On a real test, a report whose payment failed waits for the founder to approve it again. A sample test has no founder, so a report there whose payment fails isn't kept, and the tester can send it again; the page keeps their answers.
 
 ## How a withdrawal works
 

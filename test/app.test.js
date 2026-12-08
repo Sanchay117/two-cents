@@ -28,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // made with testerInvoice() stand for ones from a tester's own node; paying
 // one costs 0.1% in routing fees, like the public hops on the way out.
 // nextPayment({ slow: ms }) or nextPayment({ fail: "why" }) sets how the next
-// payment goes; otherwise it settles at once.
+// payment goes (with both, it fails after ms); otherwise it settles at once.
 function fakeFiber() {
   const pubkeys = { payer: `02${"a".repeat(64)}`, wallet: `03${"b".repeat(64)}`, tester: `02${"c".repeat(64)}` };
   const channel = { payer: 2_000 * CKB, wallet: 0 }; // the two sides of the channel
@@ -74,9 +74,9 @@ function fakeFiber() {
       sent.push({ from, to: inv.node, amount: inv.amount, fee });
     };
     const plan = plans.shift() || {};
-    if (plan.fail) Object.assign(payment, { status: "Failed", failed_error: plan.fail });
-    else if (plan.slow) setTimeout(settle, plan.slow);
-    else settle();
+    const finish = plan.fail ? () => Object.assign(payment, { status: "Failed", failed_error: plan.fail }) : settle;
+    if (plan.slow) setTimeout(finish, plan.slow);
+    else finish();
     return { ...payment };
   }
 
@@ -333,9 +333,9 @@ test("the demo button pays one address at most every few seconds", async () => {
 
 test("sample tests stop paying for the day after their limit, across everyone", async () => {
   const app = await startApp({ SAMPLE_PAYOUTS_PER_DAY: "2" });
-  // A report whose payment failed cost nothing, so it doesn't count.
+  // A report whose payment failed isn't kept, so it doesn't count.
   app.fiber.nextPayment({ fail: "Payment failed: no route" });
-  assert.ok((await sendReport(app.visitor(), "sample-docs")).body.payoutError);
+  assert.equal((await sendReport(app.visitor(), "sample-docs")).status, 503);
   for (const testId of ["sample-docs", "sample-explorer"]) {
     const r = await sendReport(app.visitor(), testId);
     assert.equal(r.status, 200, r.body?.error);
@@ -344,6 +344,41 @@ test("sample tests stop paying for the day after their limit, across everyone", 
   assert.equal(refused.status, 429);
   assert.match(refused.body.error, /at most 2 reports a day/);
   assert.equal(app.fiber.sent.length, 2);
+});
+
+// A sample test has no founder to approve a report again, so a report whose
+// payment failed would be stuck: shown as waiting, with no way to resend.
+test("a sample report whose payment fails isn't kept, so the tester can send it again", async () => {
+  const app = await shared();
+  const tester = app.visitor();
+  app.fiber.nextPayment({ fail: "Payment failed: no route" });
+  const failed = await sendReport(tester, "sample-explorer");
+  assert.equal(failed.status, 503);
+  assert.match(failed.body.error, /send it again/);
+  assert.equal((await tester.get("/api/tests/sample-explorer")).body.myReport, null);
+  assert.deepEqual((await tester.get("/api/wallet")).body.waiting, []);
+
+  // The same person from another address, as one address waits 3 seconds between sample reports.
+  const again = app.visitor();
+  again.cookie = tester.cookie;
+  const sent = await sendReport(again, "sample-explorer");
+  assert.equal(sent.status, 200, sent.body?.error);
+  assert.equal(sent.body.status, "paid");
+  assert.equal(await balance(tester), 2 * CKB);
+});
+
+test("a sample report whose slow payment fails later is dropped too", async () => {
+  const app = await startApp({ SETTLE_WAIT_MS: "200" });
+  const tester = app.visitor();
+  app.fiber.nextPayment({ slow: 1_000, fail: "Payment failed: no route" });
+  const slow = await sendReport(tester, "sample-docs");
+  assert.equal(slow.status, 200, slow.body?.error);
+  assert.match(slow.body.payoutError, /longer than usual/);
+  // Pending payments are checked every 5 seconds.
+  await waitFor(async () => (await tester.get("/api/tests/sample-docs")).body.myReport === null, 8_000);
+  const sent = await sendReport(tester, "sample-docs");
+  assert.equal(sent.status, 200, sent.body?.error);
+  assert.equal(await balance(tester), 2 * CKB);
 });
 
 // ---------- withdrawals ----------

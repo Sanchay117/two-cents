@@ -80,9 +80,29 @@ async function pay({ testerId, reportId, amount, asset, description, isDemo }) {
   } catch (err) {
     if (err.status === 504) throw err;
     // The raw error is kept for us; the visitor gets it in plain words.
-    db.prepare(`UPDATE payouts SET status = 'failed', error = ? WHERE id = ?`).run(String(err.message), id);
+    markFailed(id, err.message);
     throw plainError(err, asset);
   }
+}
+
+// A payout that didn't go through. A report on a sample test has no founder
+// to approve it again, so it would be stuck as waiting, and its tester could
+// never send another. It's dropped instead, and they can send it again. The
+// failed payout stays, unlinked from it, as a record.
+function markFailed(id, error) {
+  db.prepare(`UPDATE payouts SET status = 'failed', error = ? WHERE id = ?`).run(String(error), id);
+  const reportId = getPayout(id)?.report_id;
+  const onSample =
+    reportId &&
+    db
+      .prepare(
+        `SELECT 1 FROM reports r JOIN tests t ON t.id = r.test_id
+         WHERE r.id = ? AND r.status = 'waiting' AND t.is_sample = 1`,
+      )
+      .get(reportId);
+  if (!onSample) return;
+  db.prepare(`UPDATE payouts SET report_id = NULL WHERE report_id = ?`).run(reportId);
+  db.prepare(`DELETE FROM reports WHERE id = ?`).run(reportId);
 }
 
 function settle(id, payment, settleMs) {
@@ -106,8 +126,7 @@ function watch(id) {
     if (payment?.status === "Success") {
       settle(id, payment, now() - p.created_at);
     } else if (payment?.status === "Failed" || (!payment && now() - p.created_at > 15 * 60_000)) {
-      const error = payment?.failed_error || (payment ? "Payment Failed" : "Fiber has no record of this payment.");
-      db.prepare(`UPDATE payouts SET status = 'failed', error = ? WHERE id = ?`).run(String(error), id);
+      markFailed(id, payment?.failed_error || (payment ? "Payment Failed" : "Fiber has no record of this payment."));
     } else return;
     clearInterval(timer);
   }, 5_000);
@@ -118,7 +137,7 @@ function watch(id) {
 // again, and ones stopped before they reached Fiber are marked failed.
 for (const p of db.prepare(`SELECT id, payment_hash FROM payouts WHERE status = 'pending'`).all()) {
   if (p.payment_hash) watch(p.id);
-  else db.prepare(`UPDATE payouts SET status = 'failed', error = 'Stopped before the payment was sent.' WHERE id = ?`).run(p.id);
+  else markFailed(p.id, "Stopped before the payment was sent.");
 }
 
 // Fiber says "max outbound liquidity 0 is insufficient" when the payer has no

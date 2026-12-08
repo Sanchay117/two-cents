@@ -339,7 +339,9 @@ async function send(event) {
       confusion: f.get("confusion"),
       device: deviceLabel(),
     });
-    localStorage.removeItem(draftKey);
+    // A sample report still waiting has a slow payment, which could yet fail
+    // and drop the report, so its answers are kept until it's paid.
+    if (!(state.test.isSample && state.myReport.status === "waiting")) localStorage.removeItem(draftKey);
     clearInterval(timerHandle);
     state.test.slotsLeft = Math.max(0, state.test.slotsLeft - 1);
     const spots = $("#spots");
@@ -359,8 +361,9 @@ async function renderMyReport() {
   const r = state.myReport;
   let top;
   if (r.status === "waiting" && t.isSample) {
-    // The automatic payout failed (the nodes were offline, for example).
-    top = `<div class="notice">Sent, but the payout didn't go through${r.payoutError ? `: ${esc(r.payoutError)}` : "."} Your report is saved.</div>`;
+    // A sample report waits only while its payment is slow to settle. If the
+    // payment fails, the report is dropped and the form comes back.
+    top = `<div class="notice">Sent. The payout is taking longer than usual. This page checks every few seconds and shows it once Fiber confirms it.</div>`;
   } else if (r.status === "waiting") {
     top = `<div class="notice">Sent. ${esc(t.owner)} will read your report, and you're paid ${money(t.reward, t.asset)} the moment they approve it. This page checks for that every few seconds, and <a href="/wallet">your page</a> keeps your balance.</div>`;
   } else if (r.status === "paid") {
@@ -378,15 +381,27 @@ async function renderMyReport() {
     if (payout) $("#my-note").innerHTML = noteHTML(payout, channel);
   }
   clearInterval(pollHandle);
-  if (r.status === "waiting" && !t.isSample) pollHandle = setInterval(checkMyReport, 6000);
+  if (r.status === "waiting") pollHandle = setInterval(checkMyReport, 6000);
 }
 
 async function checkMyReport() {
   if (document.hidden) return;
   const fresh = await api(`tests/${id}`).catch(() => null);
+  if (fresh && !fresh.myReport && state.test.isSample) {
+    // The slow payment failed and the report was dropped: back to the form.
+    clearInterval(pollHandle);
+    state.myReport = null;
+    renderForm();
+    $("#error").textContent =
+      "The payout didn't go through, so your report wasn't saved. Your answers are still here, so you can send it again.";
+    return;
+  }
   if (fresh?.myReport && fresh.myReport.status !== state.myReport.status) {
     state.myReport = fresh.myReport;
-    if (state.myReport.status === "paid") refreshMe();
+    if (state.myReport.status === "paid") {
+      localStorage.removeItem(draftKey);
+      refreshMe();
+    }
     renderMyReport();
   }
 }
