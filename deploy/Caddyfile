@@ -1,5 +1,6 @@
-# Caddy gets an HTTPS certificate for @SITE@ on its own and passes requests
-# to the app. setup.sh fills in @SITE@ and installs this as /etc/caddy/Caddyfile.
+# Caddy gets an HTTPS certificate for the site's address on its own and
+# passes requests to the app. setup.sh puts the address in place of the
+# placeholder below and installs this as /etc/caddy/Caddyfile.
 @SITE@ {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:4317

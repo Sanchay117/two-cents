@@ -2,6 +2,8 @@
 
 Pay strangers a few cents to try your app cold, settled over [Fiber Network](https://www.fiber.world/).
 
+Live on CKB testnet: <https://two-cents.duckdns.org>
+
 > Draft. The wording here and on the site is a first pass for Sanchay to edit.
 
 ## What it does
@@ -17,7 +19,7 @@ The home page has a labelled sample report. Approving it makes a real Fiber paym
 Real, on CKB testnet:
 
 - Two Fiber nodes (`fnn` v0.11.0-rc1, the official release build): a payer node and a wallet node, joined by a private channel that was opened on chain once.
-- Every payout is a Fiber payment. The wallet node makes an invoice, the payer node pays it, and the server waits for Fiber to report success. On one machine, payouts have settled in 15 to 19 ms with a fee of 0. On the live site, a small Google Cloud VM, the first three took 72 to 143 ms.
+- Every payout is a Fiber payment. The wallet node makes an invoice, the payer node pays it, and the server waits for Fiber to report success. On one machine, payouts have settled in 15 to 19 ms with a fee of 0. On the live site, a small Google Cloud VM, the first four took 51 to 143 ms.
 - Payouts in a token work too. Started with `PAYOUT_ASSET=cWBTC`, the app paid testers in cWBTC (a test token from Fiber's own guide) over a channel funded with it, in 16 to 18 ms.
 - Withdrawals to your own Fiber node. Testers' earnings sit in the wallet node until they paste an invoice from their own testnet node on `/wallet`. The payment crosses the public network through CkbaNode-1, a public node from [Fiber's guide](https://github.com/nervosnetwork/fiber/blob/develop/docs/public-nodes.md). On Dec 7 a test visitor withdrew 1.5 CKB to an invoice made on CkbaNode-2, a node we don't run: it arrived in 1,065 ms with 0.0015 CKB in fees.
 
@@ -128,7 +130,7 @@ To update the site, run step 1 again. Logs are in `journalctl -u two-cents` and 
 
 For example, to another Google Cloud account:
 
-1. Make the new server and run steps 1 and 2 on it (`sh deploy/gcp.sh up <new-project>` with gcloud signed in to the new account).
+1. Make the new server (`sh deploy/gcp.sh up <new-project>` with gcloud signed in to the new account) and run step 1 on it. Point the site's domain name at the new IP (for a DuckDNS name, its "current ip" field), then run step 2 with that name, so Caddy can get its certificate.
 2. Bring the nodes and the database back to your computer from the old server. This first stops both services there and turns them off for good.
 
 ```bash
@@ -138,7 +140,7 @@ sh deploy/pull.sh root@OLD-IP
 3. Move them to the new server with `sh deploy/push.sh root@NEW-IP --move-nodes`.
 4. Delete the old server, which stops its charges: `sh deploy/gcp.sh down <old-project>`, with gcloud signed in to the old account.
 
-The nodes keep their keys and channels, so nothing changes on the Fiber side, but an sslip.io address changes with the IP. To keep one address across moves, use a domain name in step 2 (a free DuckDNS name works) and point it at the new IP when you move.
+The nodes keep their keys and channels, so nothing changes on the Fiber side. An sslip.io address changes with the IP and a domain name doesn't, which is why the live site uses one. Between step 1 and step 3 the new server answers without its nodes, so its payouts fail for those few minutes.
 
 ## Paying in a token
 
@@ -194,7 +196,7 @@ Demo payouts go to made-up sample testers, so that money is owed to nobody. Ever
 
 ## Visitors and other sites
 
-There are no accounts. On a visitor's first visit the server makes a random id and keeps it in a cookie, and it accepts only ids it made. Without a domain the site lives on an `sslip.io` address, and browsers treat every `*.sslip.io` address as one site, so another page there could post with a visitor's cookie or plant a cookie of its own. So:
+There are no accounts. On a visitor's first visit the server makes a random id and keeps it in a cookie, and it accepts only ids it made. Without a domain the site lives on an `sslip.io` address, and browsers treat every `*.sslip.io` address as one site, so another page there could post with a visitor's cookie or plant a cookie of its own. (The live site's DuckDNS name is safe from that: duckdns.org is on the Public Suffix List, so browsers treat each DuckDNS name as a site of its own.) So:
 
 - Over HTTPS the cookie is `__Host-tc`, which browsers accept only from this exact host. Plain http on your own machine uses `tc`.
 - A POST whose `Origin` header names another site is refused before anything happens.
