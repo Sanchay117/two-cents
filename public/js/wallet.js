@@ -8,7 +8,7 @@ function block(title, rows, empty) {
   return `
     <div class="stack">
       <h3>${title}</h3>
-      <div class="list-rows">${rows.length ? rows.join("") : `<div class="row muted">${empty}</div>`}</div>
+      <div class="list-rows">${rows.length ? rows.join("") : `<p class="list-empty">${empty}</p>`}</div>
     </div>`;
 }
 

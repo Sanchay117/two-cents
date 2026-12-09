@@ -53,7 +53,7 @@ a:hover { color: var(--ink-strong); }
 .brand svg { width: 40px; height: 28px; }
 .brand b { font: italic 600 1.45rem/1 var(--display); letter-spacing: -0.01em; }
 .nav { display: flex; gap: 22px; margin-left: auto; align-items: center; }
-.nav a { text-decoration: none; color: var(--text); font-weight: 500; font-size: 0.95rem; }
+.nav a { text-decoration: none; color: var(--text); font-weight: 500; font-size: 0.95rem; white-space: nowrap; }
 .nav a:hover, .nav a[aria-current="page"] { color: var(--ink); text-decoration: underline; }
 .who { font: 500 0.78rem/1 var(--mono); color: var(--ink); border: 1px solid var(--ink-line); padding: 6px 9px; border-radius: 99px; white-space: nowrap; }
 .who [data-wallet]:not(:empty)::before { content: "· "; }
@@ -302,11 +302,13 @@ section.tight { padding: 0 0 24px; }
 .cost-row b { font-family: var(--display); font-size: 1.15rem; color: var(--ink-strong); white-space: nowrap; }
 .list-rows { display: grid; }
 .stack.lists > * + * { margin-top: 36px; }
-.list-rows a, .list-rows div.row {
+/* Rows are the list's own children, so a link inside a line of text isn't one. */
+.list-rows > a, .list-rows > div.row {
   display: flex; justify-content: space-between; gap: 14px; align-items: baseline;
   padding: 12px 2px; border-top: 1px solid var(--ink-line); color: var(--text); text-decoration: none;
 }
-.list-rows a:hover { background: var(--ink-faint); }
+.list-rows > a:hover { background: var(--ink-faint); }
+.list-empty { margin: 0; padding: 12px 2px; border-top: 1px solid var(--ink-line); color: var(--muted); }
 .list-rows .right { font: 500 0.85rem/1.2 var(--mono); color: var(--ink); white-space: nowrap; }
 details summary { cursor: pointer; color: var(--ink); font-weight: 500; }
 details pre { white-space: pre-wrap; word-break: break-all; font: 500 0.75rem/1.45 var(--mono); background: var(--card); border: 1px solid var(--ink-line); padding: 12px; border-radius: 3px; }
@@ -391,7 +393,8 @@ details pre { white-space: pre-wrap; word-break: break-all; font: 500 0.75rem/1.
 @media (max-width: 640px) {
   .wrap { width: calc(100% - 32px); }
   .site-head .wrap { gap: 12px; flex-wrap: wrap; padding: 12px 0; }
-  .nav { gap: 16px; margin-left: 0; width: 100%; order: 3; }
+  /* One row on phones; if a long balance doesn't fit, the wallet moves down whole. */
+  .nav { gap: 8px 14px; margin-left: 0; width: 100%; order: 3; flex-wrap: wrap; }
   .who { margin-left: auto; }
   .row-2 { grid-template-columns: 1fr; }
   .note-facts { grid-template-columns: 1fr 1fr; }
