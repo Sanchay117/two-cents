@@ -62,6 +62,7 @@ async function pay({ testerId, reportId, amount, asset, description, isDemo }) {
     // restart) can still be looked up.
     db.prepare(`UPDATE payouts SET invoice = ?, payment_hash = ? WHERE id = ?`).run(invoice, paymentHash, id);
 
+    const before = await channelState(asset).catch(() => null);
     const started = performance.now();
     let payment = await payer.sendPayment({ invoice });
     while (payment.status === "Created" || payment.status === "Inflight") {
@@ -76,12 +77,25 @@ async function pay({ testerId, reportId, amount, asset, description, isDemo }) {
     }
     if (payment.status !== "Success") throw new Error(payment.failed_error || `Payment ${payment.status}`);
     settle(id, payment, Math.max(1, Math.round(performance.now() - started)));
+    if (before) await balanceAtMost(asset, before.payerBalance - amount);
     return getPayout(id);
   } catch (err) {
     if (err.status === 504) throw err;
     // The raw error is kept for us; the visitor gets it in plain words.
     markFailed(id, err.message);
     throw plainError(err, asset);
+  }
+}
+
+// Fiber reports Success a moment before the channel's balances catch up (tens
+// of milliseconds on a small server). Waiting for them, for up to 2 seconds,
+// means the receipt and the next payout see the balance after this one.
+async function balanceAtMost(asset, target) {
+  const until = performance.now() + 2_000;
+  while (performance.now() < until) {
+    const channel = await channelState(asset).catch(() => null);
+    if (!channel || channel.payerBalance <= target) return;
+    await sleep(20);
   }
 }
 

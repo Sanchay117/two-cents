@@ -29,6 +29,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // one costs 0.1% in routing fees, like the public hops on the way out.
 // nextPayment({ slow: ms }) or nextPayment({ fail: "why" }) sets how the next
 // payment goes (with both, it fails after ms); otherwise it settles at once.
+// With { lag: ms } it reports Success at once but moves the channel's balances
+// ms later, as a real node on a small server does.
 function fakeFiber() {
   const pubkeys = { payer: `02${"a".repeat(64)}`, wallet: `03${"b".repeat(64)}`, tester: `02${"c".repeat(64)}` };
   const channel = { payer: 2_000 * CKB, wallet: 0 }; // the two sides of the channel
@@ -68,8 +70,12 @@ function fakeFiber() {
     payments.set(hash, payment);
     const settle = () => {
       // Whichever node pays, the other side of the channel between them gains it.
-      channel[from] -= inv.amount + fee;
-      channel[from === "payer" ? "wallet" : "payer"] += inv.amount + fee;
+      const move = () => {
+        channel[from] -= inv.amount + fee;
+        channel[from === "payer" ? "wallet" : "payer"] += inv.amount + fee;
+      };
+      if (plan.lag) setTimeout(move, plan.lag);
+      else move();
       payment.status = "Success";
       sent.push({ from, to: inv.node, amount: inv.amount, fee });
     };
@@ -329,6 +335,14 @@ test("the demo button pays one address at most every few seconds", async () => {
   const v = app.visitor();
   assert.equal((await v.post("/api/demo/pay")).status, 200);
   assert.equal((await v.post("/api/demo/pay")).status, 429);
+});
+
+test("a receipt shows the channel balance after the payout, even when Fiber updates it late", async () => {
+  const app = await shared();
+  app.fiber.nextPayment({ lag: 300 });
+  const res = await app.visitor().post("/api/demo/pay");
+  assert.equal(res.status, 200);
+  assert.equal(res.body.after.payerBalance, res.body.before.payerBalance - res.body.payout.amount);
 });
 
 test("sample tests stop paying for the day after their limit, across everyone", async () => {
