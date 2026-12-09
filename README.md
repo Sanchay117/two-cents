@@ -17,7 +17,7 @@ The home page has a labelled sample report. Approving it makes a real Fiber paym
 Real, on CKB testnet:
 
 - Two Fiber nodes (`fnn` v0.11.0-rc1, the official release build): a payer node and a wallet node, joined by a private channel that was opened on chain once.
-- Every payout is a Fiber payment. The wallet node makes an invoice, the payer node pays it, and the server waits for Fiber to report success. On one machine, payouts have settled in 15 to 19 ms with a fee of 0.
+- Every payout is a Fiber payment. The wallet node makes an invoice, the payer node pays it, and the server waits for Fiber to report success. On one machine, payouts have settled in 15 to 19 ms with a fee of 0. On the live site, a small Google Cloud VM, the first three took 72 to 143 ms.
 - Payouts in a token work too. Started with `PAYOUT_ASSET=cWBTC`, the app paid testers in cWBTC (a test token from Fiber's own guide) over a channel funded with it, in 16 to 18 ms.
 - Withdrawals to your own Fiber node. Testers' earnings sit in the wallet node until they paste an invoice from their own testnet node on `/wallet`. The payment crosses the public network through CkbaNode-1, a public node from [Fiber's guide](https://github.com/nervosnetwork/fiber/blob/develop/docs/public-nodes.md). On Dec 7 a test visitor withdrew 1.5 CKB to an invoice made on CkbaNode-2, a node we don't run: it arrived in 1,065 ms with 0.0015 CKB in fees.
 
@@ -84,13 +84,21 @@ Open <http://127.0.0.1:4317>. `npm run fiber:status` shows each node's balance, 
 npm test
 ```
 
-Runs the server against a fake pair of Fiber nodes and checks the rules that move money: a report is paid once, a slow payment stays pending, withdrawals refuse bad invoices and take only the fees charged, and recycling leaves what real people earned. It also checks the limits above and the protections in [Visitors and other sites](#visitors-and-other-sites). It needs no nodes or funding, and takes about 12 seconds.
+Runs the server against a fake pair of Fiber nodes and checks the rules that move money: a report is paid once, a slow payment stays pending, withdrawals refuse bad invoices and take only the fees charged, and recycling leaves what real people earned. It also checks the limits above and the protections in [Visitors and other sites](#visitors-and-other-sites). It needs no nodes or funding, and takes about 17 seconds.
 
 `.fiber/` holds the nodes' private keys. It is in `.gitignore`; never commit it.
 
 ## Put it on a server
 
 The live site needs a machine that stays on: the nodes must be online to pay, and their keys and channels live on its disk. `deploy/` sets up a fresh Ubuntu 24.04 server, with systemd restarting anything that stops and Caddy serving HTTPS. 1 GB of memory is enough; both nodes together peaked at 285 MB.
+
+On Google Cloud, make the server first, with gcloud signed in to your account:
+
+```bash
+sh deploy/gcp.sh up <project-id>
+```
+
+This makes an e2-micro VM in us-west1 (Ubuntu 24.04, 20 GB standard disk, both covered by Google's free tier), a fixed IP address (about $3.65 a month) and a firewall rule for SSH, HTTP and HTTPS. It then prints the three commands below with the address filled in.
 
 1. From your computer, copy the code to the server:
 
@@ -104,9 +112,9 @@ sh deploy/push.sh root@203.0.113.5
 sh /opt/two-cents/deploy/setup.sh 203-0-113-5.sslip.io
 ```
 
-It installs Node 24 and Caddy, adds a `twocents` user, downloads fnn, installs two services (`two-cents-nodes` and `two-cents`), and lets only SSH, HTTP and HTTPS through. The app listens on 127.0.0.1 behind Caddy, with `TRUST_PROXY=1`.
+It installs Node 24 and Caddy, adds a `twocents` user, downloads fnn, installs two services (`two-cents-nodes` and `two-cents`), and lets only SSH, HTTP and HTTPS through. On a machine with under 2 GB of memory it also adds 1 GB of swap. The app listens on 127.0.0.1 behind Caddy, with `TRUST_PROXY=1`.
 
-3. Move your funded nodes and database there. Stop the nodes and the app on your computer first (`push.sh` refuses while they run), and never start them on your computer again: two copies of one node would sign different versions of the same channels.
+3. Move your funded nodes and database there. Stop the nodes and the app on your computer first (`push.sh` refuses while they run). Afterwards `push.sh` renames your computer's copies to `.fiber-moved-<time>` and `data-moved-<time>`, so nothing starts them by accident: two copies of one node would sign different versions of the same channels.
 
 ```bash
 sh deploy/push.sh root@203.0.113.5 --move-nodes
@@ -115,6 +123,22 @@ sh deploy/push.sh root@203.0.113.5 --move-nodes
 Or make new nodes on the server instead (`runuser -u twocents -- npm run fiber:setup` in `/opt/two-cents`), then fund them and open the channels as above.
 
 To update the site, run step 1 again. Logs are in `journalctl -u two-cents` and `.fiber/nodes/*/fnn.log` on the server. Copy `.fiber/` and `data/` off the server now and then as a backup.
+
+### Moving to another server
+
+For example, to another Google Cloud account:
+
+1. Make the new server and run steps 1 and 2 on it (`sh deploy/gcp.sh up <new-project>` with gcloud signed in to the new account).
+2. Bring the nodes and the database back to your computer from the old server. This first stops both services there and turns them off for good.
+
+```bash
+sh deploy/pull.sh root@OLD-IP
+```
+
+3. Move them to the new server with `sh deploy/push.sh root@NEW-IP --move-nodes`.
+4. Delete the old server, which stops its charges: `sh deploy/gcp.sh down <old-project>`, with gcloud signed in to the old account.
+
+The nodes keep their keys and channels, so nothing changes on the Fiber side, but an sslip.io address changes with the IP. To keep one address across moves, use a domain name in step 2 (a free DuckDNS name works) and point it at the new IP when you move.
 
 ## Paying in a token
 
@@ -188,7 +212,7 @@ There are no accounts. On a visitor's first visit the server makes a random id a
 | `server/seed.js` | The labelled samples: the home page report, the sample founder page and the sample tests |
 | `public/` | Pages, CSS and browser JS. No framework, no build step. |
 | `scripts/` | Download, set up, start and fund the Fiber nodes |
-| `deploy/` | Put it on an Ubuntu server: setup, push, systemd services, Caddy |
+| `deploy/` | Put it on an Ubuntu server: a Google Cloud VM, setup, push, pull, systemd services, Caddy |
 | `test/app.test.js` | `npm test`: the real server against a fake pair of Fiber nodes |
 
 Settings, all optional: `PORT` (4317), `HOST` (`127.0.0.1` on a server, so only the proxy can reach the app; every interface by default), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `TRUST_PROXY` (`1` only behind your own reverse proxy, so the limits per address see visitors' real addresses and the app knows which requests came over HTTPS), `RECYCLE_AT` (when to pay demo money back to the payer, in whole tokens of the payout currency; 200 CKB by default), `SAMPLE_PAYOUTS_PER_DAY` (how many reports the sample tests pay for in any 24 hours, across everyone; 100), `SETTLE_WAIT_MS` (how long a request waits for a payment before saying it's still settling; 30000), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `FIBER_HUB_PUBKEY` (the public node withdrawals leave through; CkbaNode-1 by default), `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.

@@ -11,7 +11,8 @@
 # It installs Node 24 and Caddy, adds a "twocents" user that runs the app and
 # the nodes, downloads fnn, installs two systemd services (two-cents-nodes and
 # two-cents) and the Caddy site, and lets only SSH, HTTP and HTTPS through
-# the firewall. Running it again is safe.
+# the firewall. On a machine with under 2 GB of memory it adds 1 GB of swap.
+# Running it again is safe.
 set -eu
 
 SITE="${1:?usage: sh deploy/setup.sh <address, e.g. 203-0-113-5.sslip.io>}"
@@ -21,6 +22,16 @@ export DEBIAN_FRONTEND=noninteractive
 
 apt-get update -q
 apt-get install -y -q curl ca-certificates xz-utils gnupg rsync debian-keyring debian-archive-keyring apt-transport-https
+
+# A 1 GB swap file on machines with under 2 GB of memory and no swap yet, as
+# a cushion for the nodes and npm.
+if [ -z "$(swapon --show --noheadings)" ] && [ "$(awk '/^MemTotal/ {print $2}' /proc/meminfo)" -lt 2000000 ]; then
+  fallocate -l 1G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
 
 # Node 24 from nodejs.org, checked against the SHA-256 list it publishes.
 if ! command -v node >/dev/null 2>&1 || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 24 ]; then

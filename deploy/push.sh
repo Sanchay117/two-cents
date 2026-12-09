@@ -7,8 +7,10 @@
 #
 # --move-nodes also copies the Fiber nodes (.fiber/: keys and channel state)
 # and the database (data/), moving your funded nodes to the server. Stop the
-# nodes and the app on this computer first, and never start them here again:
-# two copies of one node would sign different versions of the same channels.
+# nodes and the app on this computer first. Afterwards this computer's copies
+# are renamed (.fiber-moved-<time>, data-moved-<time>), so they can't be
+# started by accident: two copies of one node would sign different versions
+# of the same channels.
 #
 # Set APP_DIR to use a folder other than /opt/two-cents, and SSH for other
 # ssh options, e.g. SSH="ssh -p 2222".
@@ -21,6 +23,7 @@ SSH="${SSH:-ssh}"
 cd "$(dirname "$0")/.."
 
 if [ "$MOVE" = "--move-nodes" ]; then
+  [ -d .fiber/nodes ] || { echo "There are no nodes here (.fiber/nodes) to move."; exit 1; }
   command -v curl >/dev/null 2>&1 || { echo "--move-nodes needs curl, to check the nodes here are stopped."; exit 1; }
   for port in 8237 8247 4317; do
     if curl -s -m 2 -o /dev/null "http://127.0.0.1:$port"; then
@@ -46,7 +49,11 @@ if [ "$MOVE" = "--move-nodes" ]; then
   # leaving those behind would lose the latest channel state.
   rsync -rlptz --delete -e "$SSH" --exclude /bin/ --exclude fnn.log .fiber/ "$HOST:$DIR/.fiber/"
   [ -d data ] && rsync -rlptz --delete -e "$SSH" data/ "$HOST:$DIR/data/"
-  echo "Moved the nodes and the database. Don't start the nodes on this computer again."
+  # Keep this computer's copies only as a backup, under names nothing starts.
+  STAMP="$(date +%Y%m%d-%H%M)"
+  mv .fiber ".fiber-moved-$STAMP"
+  [ -d data ] && mv data "data-moved-$STAMP"
+  echo "Moved the nodes and the database. The copies here are now .fiber-moved-$STAMP and data-moved-$STAMP: never run nodes from them."
 fi
 
 $SSH "$HOST" "set -e

@@ -3,5 +3,8 @@ node_modules/
 .fiber/
 # App database and uploads
 data/
+# What deploy/push.sh --move-nodes leaves here after moving them to a server
+.fiber-moved-*/
+data-moved-*/
 .env
 .DS_Store
