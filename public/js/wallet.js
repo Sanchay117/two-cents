@@ -146,9 +146,12 @@ sendBtn.addEventListener("click", async () => {
   }
 });
 
+// Starting over empties the box, so a new invoice doesn't get pasted next to
+// the old one.
 changeBtn.addEventListener("click", () => {
   error.textContent = "";
   changeBtn.textContent = "Use another invoice";
+  field.value = "";
   step("paste");
   field.focus();
 });
