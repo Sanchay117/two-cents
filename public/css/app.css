@@ -217,8 +217,8 @@ section { padding: 84px 0; }
 .stat b { display: block; font: 500 clamp(2rem, 3.6vw, 2.8rem)/1 var(--display); color: var(--ink-strong); letter-spacing: -0.02em; }
 .stat span { display: block; margin-top: 8px; font-size: 0.85rem; color: var(--muted); }
 
-/* ---------- engraved picture set on a rule, like a printed plate ---------- */
-.plate { margin: 0 0 48px; border-bottom: 1px solid var(--ink); }
+/* Let the page's paper grain show through the engraving. */
+.plate { margin: 0 0 clamp(28px, 4vw, 48px); mix-blend-mode: darken; }
 .plate img { width: 100%; height: auto; }
 
 /* ---------- steps ---------- */
