@@ -119,6 +119,9 @@ export function fillMe(root = document) {
 // the scroll animations.
 export function initChrome() {
   fillMe();
+  for (const link of $$(".nav a")) {
+    if (link.pathname === location.pathname) link.setAttribute("aria-current", "page");
+  }
   for (const el of $$("[data-band]")) el.innerHTML = waveBand({ lines: 16, amp: 34, height: 120 });
   reveal();
 }

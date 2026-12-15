@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Two Cents · paid app tests, settled over Fiber</title>
-  <meta name="description" content="Post your app with three tasks. Strangers try it cold and tell you what confused them. Approve a report to pay the tester over Fiber Network.">
+  <meta name="description" content="Take a test to earn testnet CKB for feedback, or post a test to see where people get stuck in your app. Payouts run on Fiber Network.">
   <meta name="theme-color" content="#f3eee3">
   <meta property="og:title" content="Two Cents">
-  <meta property="og:description" content="Strangers try your app cold. Approve a report to pay the tester over Fiber Network.">
+  <meta property="og:description" content="Try an app and earn testnet CKB, or get feedback on your own app from first-time users.">
   <meta property="og:type" content="website">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -22,18 +22,30 @@
   <main>
     <section class="hero">
       <div class="wrap">
-        <div>
-          <p class="eyebrow">Paid app tests, settled over Fiber Network</p>
-          <h1>Five strangers try your app. Each is paid <em>the moment you approve.</em></h1>
-          <p class="lede">Post your app with three small tasks. People open it cold, do the tasks, and tell you the one thing that confused them. Approve a report to pay the tester over Fiber Network.</p>
-          <div class="btn-row">
-            <a class="btn" href="#sample">Try it on a sample report</a>
-            <a class="btn ghost" href="/new">Post a test</a>
-          </div>
+        <div class="hero-intro">
+          <p class="eyebrow">App testing on Fiber Network</p>
+          <h1>Test an app. <em>Get yours tested.</em></h1>
+          <p class="lede">Every test has three tasks and a short report. No sign-up or wallet needed to start.</p>
+          <nav class="start-actions" aria-label="Get started">
+            <a class="start-action" href="/tests" aria-labelledby="take-title" aria-describedby="take-info">
+              <span class="eyebrow">For testers</span>
+              <strong id="take-title">Take a test</strong>
+              <span id="take-info">Try an app and earn testnet <span data-asset>CKB</span> when your report is approved.</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+            </a>
+            <a class="start-action build" href="/new" aria-labelledby="post-title" aria-describedby="post-info">
+              <span class="eyebrow">For builders</span>
+              <strong id="post-title">Post a test</strong>
+              <span id="post-info">Share your app and see where new users get stuck.</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+            </a>
+          </nav>
+          <a class="sample-link" href="#sample">Try the sample payout
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v15m-6-6 6 6 6-6"/></svg>
+          </a>
           <p class="hero-proof" id="proof"><span class="dot"></span> Checking the Fiber nodes…</p>
-          <p class="small muted">Want to earn instead? <a href="/tests">Take a test</a> and get paid in testnet <span data-asset>CKB</span>.</p>
         </div>
-        <div id="sample">
+        <div id="sample" tabindex="-1">
           <div id="sample-slip"><div class="slip"><p class="muted">Loading the sample report…</p></div></div>
         </div>
       </div>
