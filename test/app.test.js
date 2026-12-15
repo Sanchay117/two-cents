@@ -14,6 +14,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -163,6 +164,7 @@ async function startApp(env = {}) {
   const fiberUrl = await fiber.listen();
   const port = await freePort();
   const dataDir = mkdtempSync(join(tmpdir(), "two-cents-test-"));
+  const dbPath = join(dataDir, "two-cents.db");
   const child = spawn(process.execPath, ["server/index.js"], {
     cwd: ROOT,
     env: {
@@ -170,6 +172,7 @@ async function startApp(env = {}) {
       PORT: String(port),
       HOST: "127.0.0.1",
       DATA_DIR: `${dataDir}/`,
+      DB_PATH: dbPath,
       FIBER_PAYER_RPC: `${fiberUrl}/payer`,
       FIBER_WALLET_RPC: `${fiberUrl}/wallet`,
       // As if behind our proxy, so each test visitor can come from its own address.
@@ -192,6 +195,7 @@ async function startApp(env = {}) {
   const app = {
     base,
     fiber,
+    dbPath,
     // A browser with its own cookie, coming from its own address.
     visitor: (options) => {
       const n = ++visitors;
@@ -284,6 +288,38 @@ async function waitFor(check, ms) {
 }
 
 // ---------- payouts ----------
+
+test("the overview takes the median of successful payout times, including demos", async (t) => {
+  const app = await startApp();
+  const viewer = app.visitor();
+  const overview = async () => (await viewer.get("/api/overview")).body;
+  // Fixed times keep the median independent of how fast the fake nodes run.
+  const db = new DatabaseSync(app.dbPath);
+  t.after(() => db.close());
+  const add = db.prepare(
+    `INSERT INTO payouts (id, tester_id, amount, status, settle_ms, is_demo, created_at)
+     VALUES (?, 'sample-tester', ?, ?, ?, ?, ?)`,
+  );
+  assert.equal((await overview()).medianMs, null);
+  add.run("first", CKB, "paid", 64, 1, 1);
+  assert.equal((await overview()).medianMs, 64);
+  add.run("second", CKB, "paid", 51, 0, 2);
+  assert.equal((await overview()).medianMs, 57.5);
+  add.run("slow", CKB, "paid", 2122, 1, 3);
+  add.run("failed", CKB, "failed", 1, 0, 4);
+  add.run("pending", CKB, "pending", null, 0, 5);
+  const result = await overview();
+  assert.equal(result.medianMs, 64);
+  assert.equal(result.timedPayouts, 3);
+  assert.equal(result.payouts, 3);
+  assert.equal(result.realPayouts, 1);
+  assert.equal(result.recent.find((p) => p.id === "slow").settleMs, 2122);
+  add.run("untimed", CKB, "paid", null, 1, 6);
+  add.run("fourth", CKB, "paid", 22, 0, 7);
+  const even = await overview();
+  assert.equal(even.timedPayouts, 4);
+  assert.equal(even.medianMs, 57.5);
+});
 
 test("a report is paid once, even when it's approved twice at the same moment", async () => {
   const app = await shared();

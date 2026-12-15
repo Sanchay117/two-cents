@@ -186,7 +186,7 @@ section { padding: 84px 0; }
 .note-amount span { font: italic 500 1.2rem/1 var(--display); }
 .note-to { font-size: 0.95rem; position: relative; }
 .note-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 16px; position: relative; }
-.note-facts div { border-top: 1px solid var(--ink-line); padding-top: 7px; }
+.note-facts div { display: grid; grid-template-rows: 1fr auto; border-top: 1px solid var(--ink-line); padding-top: 7px; }
 .note-facts dt { font: 500 0.64rem/1.2 var(--mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
 .note-facts dd { margin: 3px 0 0; font: 600 1.05rem/1.2 var(--display); }
 .note-serial { margin: 14px 0 4px; font: 500 0.72rem/1.4 var(--mono); word-break: break-all; color: var(--ink); position: relative; }

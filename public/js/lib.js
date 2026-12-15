@@ -162,14 +162,14 @@ export function reveal(root = document) {
 export function countTo(el, to, { suffix = "", ms = 900 } = {}) {
   const from = Number(el.dataset.value || 0);
   el.dataset.value = to;
-  const show = (n) => (el.textContent = `${Math.round(n).toLocaleString("en-US")}${suffix}`);
+  const show = (n) => (el.textContent = `${n.toLocaleString("en-US")}${suffix}`);
   const run = (el.countRun = (el.countRun || 0) + 1);
   if (calm() || from === to) return show(to);
   const start = performance.now();
   const step = (now) => {
     if (el.countRun !== run) return; // a newer count took over
     const t = Math.min(1, (now - start) / ms);
-    show(from + (to - from) * (1 - (1 - t) ** 3));
+    show(t === 1 ? to : Math.round(from + (to - from) * (1 - (1 - t) ** 3)));
     if (t < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
@@ -278,7 +278,7 @@ export function noteHTML(payout, channel, { animate = true, link = true } = {}) 
           </div>
         </div>
         <dl class="note-facts">
-          <div><dt>Settled in</dt><dd>${esc(payout.settleMs)} ms</dd></div>
+          <div><dt>This payout took</dt><dd>${esc(payout.settleMs)} ms</dd></div>
           <div><dt>Network fee</dt><dd>${esc(money(payout.fee, asset, 8))}</dd></div>
           <div><dt>Left in channel</dt><dd>${esc(left)}</dd></div>
         </dl>

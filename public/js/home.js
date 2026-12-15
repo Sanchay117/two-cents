@@ -21,12 +21,14 @@ async function load() {
 }
 
 function renderProof() {
-  const { asset, channel, medianMs, nodesOnline } = overview;
+  const { asset, channel, medianMs, nodesOnline, timedPayouts = overview.payouts } = overview;
+  const timing = medianMs == null ? "" : ` · ${medianMs.toLocaleString("en-US")}&nbsp;ms median<br>
+    Based on ${timedPayouts.toLocaleString("en-US")} successful ${timedPayouts === 1 ? "payout" : "payouts"}, including demos.`;
   $("#proof").innerHTML = !nodesOnline
     ? `<span class="dot off"></span> The Fiber nodes are offline right now, so payouts will fail.`
     : channel?.state !== "ChannelReady"
       ? `<span class="dot off"></span> Fiber nodes online, but the ${esc(asset)} payout channel isn't open yet, so payouts will fail.`
-      : `<span class="dot"></span> Fiber nodes online${medianMs ? ` · payouts settle in ${medianMs} ms (median)` : ""}`;
+      : `<span class="dot"></span><span>Fiber nodes online${timing}</span>`;
 }
 
 function renderSample() {
@@ -82,7 +84,7 @@ function renderNumbers() {
     label("realTests", o.realTests, "app posted for testing", "apps posted for testing");
     countTo(stat("testersPaid"), o.testersPaid);
     label("testersPaid", o.testersPaid, "tester paid for a real report", "testers paid for real reports");
-    if (o.medianMs) countTo(stat("median"), o.medianMs, { suffix: " ms" });
+    if (o.medianMs != null) countTo(stat("median"), o.medianMs, { suffix: " ms" });
     else stat("median").textContent = "none yet";
     countTo(stat("demo"), o.payouts - o.realPayouts);
     label("demo", o.payouts - o.realPayouts, "demo payout made by visitors", "demo payouts made by visitors");

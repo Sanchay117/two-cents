@@ -305,7 +305,8 @@ route("GET", /^\/api\/me$/, (req, res, p) => {
 route("GET", /^\/api\/overview$/, async () => {
   const paid = db
     .prepare(
-      `SELECT COUNT(*) AS n, SUM(is_demo = 0) AS real, SUM(CASE WHEN asset = ? THEN amount ELSE 0 END) AS total,
+      `SELECT COUNT(*) AS n, COUNT(settle_ms) AS timed, SUM(is_demo = 0) AS real,
+         SUM(CASE WHEN asset = ? THEN amount ELSE 0 END) AS total,
          COUNT(DISTINCT CASE WHEN is_demo = 0 THEN tester_id END) AS testers
        FROM payouts WHERE status = 'paid'`,
     )
@@ -314,8 +315,18 @@ route("GET", /^\/api\/overview$/, async () => {
   const realReports = db
     .prepare(`SELECT COUNT(*) AS n FROM reports r JOIN tests t ON t.id = r.test_id WHERE t.is_sample = 0`)
     .get().n;
-  const times = db.prepare(`SELECT settle_ms FROM payouts WHERE status = 'paid' ORDER BY settle_ms`).all();
-  const median = times.length ? times[Math.floor(times.length / 2)].settle_ms : null;
+  // Average the middle pair for even counts, or just the middle time for odd counts.
+  const middleCount = paid.timed % 2 === 0 ? 2 : 1;
+  const medianMs = paid.timed
+    ? db
+        .prepare(
+          `SELECT AVG(settle_ms) AS ms FROM (
+             SELECT settle_ms FROM payouts WHERE status = 'paid' AND settle_ms IS NOT NULL
+             ORDER BY settle_ms LIMIT ? OFFSET ?
+           )`,
+        )
+        .get(middleCount, (paid.timed - middleCount) / 2).ms
+    : null;
   const recent = db
     .prepare(`SELECT * FROM payouts WHERE status = 'paid' ORDER BY settled_at DESC LIMIT 6`)
     .all()
@@ -338,7 +349,8 @@ route("GET", /^\/api\/overview$/, async () => {
     realPayouts: paid.real || 0,
     testersPaid: paid.testers || 0,
     totalPaid: paid.total || 0,
-    medianMs: median,
+    medianMs,
+    timedPayouts: paid.timed,
     channel,
     sample: {
       test: publicTest(testRow(SAMPLE.testId)),
