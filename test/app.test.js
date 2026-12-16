@@ -287,6 +287,34 @@ async function waitFor(check, ms) {
   assert.fail(`Still not true after ${ms} ms`);
 }
 
+test("Reports lists my tests, counts only incoming reviews and keeps the answers private", async () => {
+  const app = await startApp();
+  const founder = app.visitor();
+  const other = app.visitor();
+  const tester = app.visitor();
+  const posted = async (v) => (await v.get("/api/me")).body.postedTests;
+  const page = await fetch(`${app.base}/reports`);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /href="\/reports"/);
+  const id = await postTest(founder, { slots: 2 });
+  const empty = await postTest(founder, { appName: "No reports yet" });
+  const theirs = await postTest(other);
+  await sendReport(founder, theirs);
+  const first = (await sendReport(tester, id)).body;
+  const second = (await sendReport(other, id)).body;
+  const counts = async () => (await posted(founder)).map((t) => [t.id, t.reports, t.waiting, t.paid]);
+  assert.deepEqual(await counts(), [[id, 2, 2, 0], [empty, 0, 0, 0]]);
+  assert.deepEqual(await posted(tester), []);
+  assert.deepEqual((await posted(other)).map((t) => t.id), [theirs]);
+  assert.equal((await other.get(`/api/tests/${id}`)).body.reports, undefined);
+  assert.equal((await founder.get(`/api/tests/${id}`)).body.reports.length, 2);
+  assert.equal((await other.post(`/api/reports/${first.id}/approve`)).status, 403);
+  assert.equal((await founder.post(`/api/reports/${first.id}/decline`)).status, 200);
+  assert.deepEqual((await counts())[0], [id, 2, 1, 0]);
+  assert.equal((await founder.post(`/api/reports/${second.id}/approve`)).status, 200);
+  assert.deepEqual((await counts()).find(([key]) => key === id), [id, 2, 0, 1]);
+});
+
 // ---------- payouts ----------
 
 test("the overview takes the median of successful payout times, including demos", async (t) => {

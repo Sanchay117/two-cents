@@ -109,6 +109,16 @@ export function fillMe(root = document) {
       for (const el of $$("[data-me]", root)) el.textContent = person.handle;
       // All the decimals: after a withdrawal's fees, rounding would overstate it.
       for (const el of $$("[data-wallet]", root)) el.textContent = money(person.balance, person.asset, 8);
+      const waiting = person.postedTests.reduce((sum, t) => sum + t.waiting, 0);
+      for (const el of $$(".review-count", root)) {
+        el.hidden = waiting === 0;
+        el.textContent = waiting > 99 ? "99+" : String(waiting);
+        el.title = `${waiting} to review`;
+      }
+      for (const el of $$("[data-review-link]", root)) {
+        el.hidden = waiting === 0;
+        el.textContent = `Review ${waiting} ${waiting === 1 ? "report" : "reports"} on your tests →`;
+      }
       for (const el of $$("[data-asset]", root)) el.textContent = person.asset;
       for (const el of $$("[data-when-asset]", root)) el.hidden = el.dataset.whenAsset !== person.asset;
     })
@@ -119,6 +129,10 @@ export function fillMe(root = document) {
 // the scroll animations.
 export function initChrome() {
   fillMe();
+  // Back can restore a page from before a review was approved or declined.
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) refreshMe();
+  });
   for (const link of $$(".nav a")) {
     if (link.pathname === location.pathname) link.setAttribute("aria-current", "page");
   }

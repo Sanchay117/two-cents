@@ -50,9 +50,10 @@ function renderOwner() {
   const t = state.test;
   const sample = state.isSampleFounder;
   const link = `${location.origin}/t/${t.id}`;
-  const posted = new URLSearchParams(location.search).has("posted");
+  const reviewing = !sample && state.reports.length > 0;
+  const posted = !sample && !reviewing && new URLSearchParams(location.search).has("posted");
   const share = `
-        <div class="card stack">
+        <div class="card stack" id="share">
           <p class="eyebrow">Link for testers</p>
           <div class="share">
             <input readonly value="${esc(link)}" aria-label="Link for testers">
@@ -60,18 +61,26 @@ function renderOwner() {
           </div>
           <p class="small"><a href="/t/${esc(t.id)}?preview">See the page testers get</a></p>
         </div>`;
-  // The notices and the link sit above the reports, and the totals and tasks
-  // in the side column, which a phone shows after the reports.
+  // Put sharing first until there is feedback. Keep the slips in place
+  // when new answers arrive so someone reading one doesn't lose their spot.
   $("#page").innerHTML = `
     ${head(sample ? "Sample founder page" : `Your test · posted ${esc(ago(t.createdAt))}`)}
     <section class="tight"><div class="wrap two-col">
       <div class="stack">
         ${sample ? `<p class="notice">This is what a founder sees after posting a test. Kopi Ledger is made up and we wrote these four reports, two of them to show the flags. Approving one sends a real ${money(t.reward, t.asset)} Fiber payment from our channel.</p>` : ""}
-        ${posted ? `<p class="notice good">Posted. Send this link to people who have never seen your app.</p>` : ""}
-        ${sample ? "" : share}
-        <div class="stack" id="reports"></div>
+        ${posted ? `<p class="notice good">Posted. Share the link below. Return to <a href="/reports">Reports</a> in this browser to review feedback.</p>` : ""}
+        ${sample || reviewing ? "" : share}
+        <div class="stack report-section" id="reports">
+          ${sample ? "" : `<div class="slip-top small"><a href="/reports">← All reports</a>
+              ${reviewing ? '<a class="share-jump" href="#share">Link for testers ↓</a>' : ""}
+            </div>
+            <h2>Reports for ${esc(t.appName)}</h2>
+            <p class="small muted" id="review-summary" aria-live="polite"></p>`}
+          <div class="stack" id="report-slips"></div>
+        </div>
       </div>
       <aside class="stack">
+        ${reviewing ? share : ""}
         <div class="card stack">
           <p class="eyebrow">This test</p>
           <div class="cost">
@@ -95,7 +104,10 @@ function renderOwner() {
 
   $("#reports").addEventListener("click", onReportClick);
   renderReports();
-  if (!sample) setInterval(checkForReports, 8000);
+  if (!sample) {
+    if (location.hash === "#reports") $("#reports").scrollIntoView();
+    setInterval(checkForReports, 8000);
+  }
 }
 
 function ownerActions(r) {
@@ -117,20 +129,27 @@ function slipFor(r) {
   if (state.isSampleFounder) {
     return reportHTML({ ...r, submittedAt: null }, state.test, { tag: "Sample report", id: `r-${r.id}`, actions: ownerActions(r) });
   }
-  return reportHTML(r, state.test, { id: `r-${r.id}`, actions: ownerActions(r) });
+  return reportHTML(r, state.test, { tag: r.status === "waiting" ? "To review" : r.status, id: `r-${r.id}`, actions: ownerActions(r) });
 }
 
 function renderReports() {
-  const box = $("#reports");
+  const box = $("#report-slips");
+  // Keep the newest submissions first within each group.
+  if (!state.isSampleFounder) state.reports.sort((a, b) => Number(b.status === "waiting") - Number(a.status === "waiting"));
   box.innerHTML = state.reports.length
     ? state.reports.map(slipFor).join("")
-    : `<div class="empty" id="no-reports">No reports yet. They show up here as testers send them; this page checks every few seconds.</div>`;
+    : `<div class="empty" id="no-reports">No reports yet. Share the link above with testers. Their answers will appear here automatically.</div>`;
   renderTotals();
 }
 
 function renderTotals() {
   const t = state.test;
   const paid = state.reports.filter((r) => r.status === "paid" && r.payout);
+  if (!state.isSampleFounder) {
+    const waiting = state.reports.filter((r) => r.status === "waiting").length;
+    const total = state.reports.length;
+    $("#review-summary").textContent = total ? `${waiting} to review · ${total} ${total === 1 ? "report" : "reports"} · ${paid.length} paid` : "";
+  }
   // A declined report gives its spot back to the next tester.
   const taken = state.reports.filter((r) => r.status !== "declined").length;
   $("#count").textContent = `${taken} of ${t.slots}`;
@@ -150,8 +169,9 @@ async function checkForReports() {
   state.reports = [...added, ...state.reports];
   // The wrapper slides the new slip in (moving the slip itself would draw its
   // hatched shadow on top of it).
-  $("#reports").insertAdjacentHTML("afterbegin", added.map((r) => `<div class="arrive">${slipFor(r)}</div>`).join(""));
+  $("#report-slips").insertAdjacentHTML("afterbegin", added.map((r) => `<div class="arrive">${slipFor(r)}</div>`).join(""));
   renderTotals();
+  refreshMe();
 }
 
 async function onReportClick(event) {
@@ -184,6 +204,10 @@ async function onReportClick(event) {
       report.status = "declined";
     }
     slip.querySelector(".slip-actions").innerHTML = ownerActions(report);
+    if (!sample) {
+      slip.querySelector(".tag").textContent = report.status;
+      refreshMe();
+    }
     renderTotals();
   } catch (err) {
     status.innerHTML = `<span class="error">${esc(err.message)}</span>`;
@@ -220,6 +244,9 @@ function renderTester() {
     </div></section>`;
   fillMe($("#page"));
   renderTesterMain();
+  if (location.hash === "#reports" && !state.isOwner) {
+    $("#main").insertAdjacentHTML("afterbegin", `<p class="notice">Only the person who posted this test can see all the reports. Open <a href="/reports">Reports</a> in the browser profile you used to post it.</p>`);
+  }
 }
 
 function renderTesterMain() {
@@ -235,7 +262,7 @@ function renderTesterMain() {
   if (state.isOwner) {
     // A founder previewing their own test: the same steps, but the button only explains itself.
     main.innerHTML = `
-      <p class="notice">This is the page testers get. You can't take your own test. <a href="/t/${esc(t.id)}">Back to your reports</a></p>
+      <p class="notice">This is the page testers get. You can't take your own test. <a href="/t/${esc(t.id)}#reports">Back to your reports</a></p>
       <div class="card hatched stack">
         <p class="eyebrow">Step 1 of 2</p>
         <h3>Open the app and try these</h3>

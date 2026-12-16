@@ -30,6 +30,7 @@ const PAGES = [
   [/^\/$/, "index.html"],
   [/^\/tests$/, "tests.html"],
   [/^\/new$/, "new.html"],
+  [/^\/reports$/, "reports.html"],
   [/^\/wallet$/, "wallet.html"],
   [/^\/t\/[\w-]+$/, "test.html"],
   [/^\/p\/[\w-]+$/, "payout.html"],
@@ -289,13 +290,23 @@ function sampleReportsToday() {
 const api = [];
 const route = (method, pattern, handler) => api.push({ method, pattern, handler });
 
-// Every page asks who you are; the answer also says what Two Cents pays in,
-// and the visitor's balance in it for the header.
+// The header and Reports page share the same counts. Only the owner gets
+// these summaries. The answers stay on the individual test page.
 route("GET", /^\/api\/me$/, (req, res, p) => {
   const { min, max, step, suggested } = ASSETS[PAYOUT_ASSET];
+  const postedTests = db.prepare(
+    `SELECT t.id, t.app_name AS appName, t.created_at AS createdAt,
+            COUNT(r.id) AS reports,
+            COUNT(*) FILTER (WHERE r.status = 'waiting') AS waiting,
+            COUNT(*) FILTER (WHERE r.status = 'paid') AS paid
+       FROM tests t LEFT JOIN reports r ON r.test_id = t.id
+      WHERE t.owner_id = ? AND t.is_sample = 0
+      GROUP BY t.id ORDER BY (waiting > 0) DESC, t.created_at DESC`,
+  ).all(p.id);
   return {
     id: p.id,
     handle: p.handle,
+    postedTests,
     asset: PAYOUT_ASSET,
     balance: balanceOf(p.id, PAYOUT_ASSET),
     reward: { min, max, step, suggested },

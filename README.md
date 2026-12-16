@@ -10,7 +10,7 @@ Live on CKB testnet: <https://two-cents.duckdns.org>
 
 1. A founder posts an app: a link, a one-line pitch, three small tasks, what each tester earns, and how many testers.
 2. A tester opens the link with no walkthrough, does the tasks, and writes the one thing that confused or broke. Two Cents times them from the moment they open the app and records their screen size.
-3. The founder reads the report and approves it. The tester is paid over a Fiber payment channel, and both sides get a receipt with the payment hash, the fee and how long it took to settle.
+3. The founder opens [Reports](https://two-cents.duckdns.org/reports) in the browser profile they used to post the test, chooses the app and reviews the answers. Approval pays the tester over a Fiber payment channel. Both sides get a receipt with the payment hash, the fee and how long it took to settle.
 
 The home page has a labelled sample report. Approving it makes a real Fiber payment, so anyone can see a payout without posting a test. `/t/sample` shows the founder's side of a made-up app with four sample reports, and `/tests` has three sample tests on real public apps that pay as soon as a report is sent. All of these are counted as demo payouts, apart from real ones.
 

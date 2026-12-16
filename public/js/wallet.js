@@ -52,16 +52,16 @@ async function load() {
   );
   const mine = w.myTests.map(
     (t) => `
-      <a href="/t/${esc(t.id)}">
+      <a href="/t/${esc(t.id)}#reports">
         <span>${esc(t.appName)} <span class="muted small">· posted ${esc(ago(t.createdAt))}</span></span>
-        <span class="right">${t.slots - t.slotsLeft} of ${t.slots} spots taken · ${t.paid} paid</span>
+        <span class="right">View reports (${t.reports}) →</span>
       </a>`,
   );
   $("#lists").innerHTML = [
     block("Payouts", paid, `Nothing yet. <a href="/tests">Take a test</a> to earn your first.`),
     ...(out.length ? [block("Withdrawals", out, "")] : []),
-    block("Waiting for approval", waiting, "No reports waiting."),
-    block("Tests you posted", mine, `None yet. <a href="/new">Post a test</a>.`),
+    block("Reports you sent for approval", waiting, "None of your reports are waiting for approval."),
+    block(`<a href="/reports">Reports on tests you posted</a>`, mine, `None yet. <a href="/new">Post a test</a>.`),
   ].join("");
 }
 
