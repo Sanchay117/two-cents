@@ -19,8 +19,8 @@ The home page has a labelled sample report. Approving it makes a real Fiber paym
 Real, on CKB testnet:
 
 - Two Fiber nodes (`fnn` v0.11.0-rc1, the official release build): a payer node and a wallet node, joined by a private channel that was opened on chain once.
-- Every payout is a Fiber payment. The wallet node makes an invoice, the payer node pays it, and the server waits for Fiber to report success. On one machine, payouts have settled in 15 to 19 ms with a fee of 0. On the live site, a small Google Cloud VM, the first four took 51 to 143 ms.
-- Payouts in a token work too. Started with `PAYOUT_ASSET=cWBTC`, the app paid testers in cWBTC (a test token from Fiber's own guide) over a channel funded with it, in 16 to 18 ms.
+- Every payout is a Fiber payment. The wallet node makes an invoice, the payer node pays it, and the server waits for Fiber to report success. On a laptop running both nodes (Dec 7 and 8), payouts settled in 15 to 31 ms with a fee of 0. Since Dec 9 the live site has run on a small Google Cloud VM, where its 24 payouts up to Dec 16 took 35 ms to 2,122 ms, 18 of them under 200 ms. The median, fastest and slowest on the home page also count the 8 laptop payouts in the live database.
+- Payouts in a token work too. On the same laptop, started with `PAYOUT_ASSET=cWBTC`, the app paid testers in cWBTC (a test token from Fiber's own guide) over a channel funded with it, in 16 to 18 ms.
 - Withdrawals to your own Fiber node. Testers' earnings sit in the wallet node until they paste an invoice from their own testnet node on `/wallet`. The payment crosses the public network through CkbaNode-1, a public node from [Fiber's guide](https://github.com/nervosnetwork/fiber/blob/develop/docs/public-nodes.md). On Dec 7 a test visitor withdrew 1.5 CKB to an invoice made on CkbaNode-2, a node we don't run: it arrived in 1,065 ms with 0.0015 CKB in fees.
 
 Not yet:
