@@ -4,6 +4,8 @@ Pay strangers a few cents to try your app cold, settled over [Fiber Network](htt
 
 Live on CKB testnet: <https://two-cents.duckdns.org>
 
+Demo video, one uncut take of the live site (3:47): <https://youtu.be/_uHGvHOJaQg>
+
 > Draft. The wording here and on the site is a first pass for Sanchay to edit.
 
 ## What it does
