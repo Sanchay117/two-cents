@@ -317,7 +317,7 @@ test("Reports lists my tests, counts only incoming reviews and keeps the answers
 
 // ---------- payouts ----------
 
-test("the overview takes the median of successful payout times, including demos", async (t) => {
+test("the overview takes the median, fastest and slowest of successful payout times, including demos", async (t) => {
   const app = await startApp();
   const viewer = app.visitor();
   const overview = async () => (await viewer.get("/api/overview")).body;
@@ -328,7 +328,10 @@ test("the overview takes the median of successful payout times, including demos"
     `INSERT INTO payouts (id, tester_id, amount, status, settle_ms, is_demo, created_at)
      VALUES (?, 'sample-tester', ?, ?, ?, ?, ?)`,
   );
-  assert.equal((await overview()).medianMs, null);
+  const none = await overview();
+  assert.equal(none.medianMs, null);
+  assert.equal(none.fastestMs, null);
+  assert.equal(none.slowestMs, null);
   add.run("first", CKB, "paid", 64, 1, 1);
   assert.equal((await overview()).medianMs, 64);
   add.run("second", CKB, "paid", 51, 0, 2);
@@ -342,11 +345,16 @@ test("the overview takes the median of successful payout times, including demos"
   assert.equal(result.payouts, 3);
   assert.equal(result.realPayouts, 1);
   assert.equal(result.recent.find((p) => p.id === "slow").settleMs, 2122);
+  // The failed payout's 1 ms and the pending one don't count.
+  assert.equal(result.fastestMs, 51);
+  assert.equal(result.slowestMs, 2122);
   add.run("untimed", CKB, "paid", null, 1, 6);
   add.run("fourth", CKB, "paid", 22, 0, 7);
   const even = await overview();
   assert.equal(even.timedPayouts, 4);
   assert.equal(even.medianMs, 57.5);
+  assert.equal(even.fastestMs, 22);
+  assert.equal(even.slowestMs, 2122);
 });
 
 test("a report is paid once, even when it's approved twice at the same moment", async () => {

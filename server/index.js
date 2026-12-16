@@ -317,6 +317,7 @@ route("GET", /^\/api\/overview$/, async () => {
   const paid = db
     .prepare(
       `SELECT COUNT(*) AS n, COUNT(settle_ms) AS timed, SUM(is_demo = 0) AS real,
+         MIN(settle_ms) AS fastest, MAX(settle_ms) AS slowest,
          SUM(CASE WHEN asset = ? THEN amount ELSE 0 END) AS total,
          COUNT(DISTINCT CASE WHEN is_demo = 0 THEN tester_id END) AS testers
        FROM payouts WHERE status = 'paid'`,
@@ -361,6 +362,9 @@ route("GET", /^\/api\/overview$/, async () => {
     testersPaid: paid.testers || 0,
     totalPaid: paid.total || 0,
     medianMs,
+    // The spread around the median, so a visitor whose payout took longer can see it's in range.
+    fastestMs: paid.fastest ?? null,
+    slowestMs: paid.slowest ?? null,
     timedPayouts: paid.timed,
     channel,
     sample: {

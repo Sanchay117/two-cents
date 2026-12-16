@@ -21,9 +21,15 @@ async function load() {
 }
 
 function renderProof() {
-  const { asset, channel, medianMs, nodesOnline, timedPayouts = overview.payouts } = overview;
+  const { asset, channel, medianMs, fastestMs, slowestMs, nodesOnline, timedPayouts = overview.payouts } = overview;
+  // Visitors hold their own receipt up against the median, so say what it covers and how far times spread.
+  const n = timedPayouts.toLocaleString("en-US");
+  const spread =
+    timedPayouts > 1 && fastestMs != null && slowestMs != null
+      ? `That's the middle of ${n} payouts so far, including demos. The fastest took ${millis(fastestMs)}, the slowest ${millis(slowestMs)}.`
+      : `Based on ${n} successful ${timedPayouts === 1 ? "payout" : "payouts"}, including demos.`;
   const timing = medianMs == null ? "" : ` · ${medianMs.toLocaleString("en-US")}&nbsp;ms median<br>
-    Based on ${timedPayouts.toLocaleString("en-US")} successful ${timedPayouts === 1 ? "payout" : "payouts"}, including demos.`;
+    ${spread}`;
   $("#proof").innerHTML = !nodesOnline
     ? `<span class="dot off"></span> The Fiber nodes are offline right now, so payouts will fail.`
     : channel?.state !== "ChannelReady"
