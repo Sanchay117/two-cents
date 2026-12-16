@@ -55,9 +55,10 @@ export function duration(seconds) {
 }
 
 // How long a payment took to settle, grouped like the amounts: "3,776 ms".
+// The no-break space keeps "ms" on the number's line when a sentence wraps.
 export function millis(ms) {
-  if (ms === null || ms === undefined) return "? ms";
-  return `${Number(ms).toLocaleString("en-US")} ms`;
+  if (ms === null || ms === undefined) return "? ms";
+  return `${Number(ms).toLocaleString("en-US")} ms`;
 }
 
 export function ago(ms) {
