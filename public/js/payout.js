@@ -1,5 +1,5 @@
 // A payout's receipt, and what happened on the Fiber side to make it.
-import { $, api, esc, explorerTx, initChrome, money, noteHTML, short } from "/js/lib.js";
+import { $, api, esc, explorerTx, initChrome, millis, money, noteHTML, short } from "/js/lib.js";
 
 initChrome();
 
@@ -30,7 +30,7 @@ try {
       <p class="eyebrow">What happened</p>
       <ol class="tasks-list">
         <li>Two Cents' wallet node, which holds testers' balances, made an invoice for ${money(p.amount, p.asset)}${ABOUT[p.asset] ?? ""}.</li>
-        <li>The payout node paid it over the ${p.asset === "CKB" ? "" : `${esc(p.asset)} `}Fiber channel between the two nodes. Fiber reported success after ${esc(p.settleMs ?? "?")} ms, for a fee of ${money(p.fee, p.asset, 8)}.</li>
+        <li>The payout node paid it over the ${p.asset === "CKB" ? "" : `${esc(p.asset)} `}Fiber channel between the two nodes. Fiber reported success after ${millis(p.settleMs)}, for a fee of ${money(p.fee, p.asset, 8)}.</li>
         <li>Nothing was written on chain for this payment. ${opened}</li>
       </ol>
     </div>

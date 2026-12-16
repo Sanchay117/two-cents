@@ -1,6 +1,6 @@
 // Your page: what you've earned, what's waiting, the tests you posted, and
 // withdrawing to your own Fiber node.
-import { $, ago, api, esc, fillMe, initChrome, money, num, refreshMe, short } from "/js/lib.js";
+import { $, ago, api, esc, fillMe, initChrome, millis, money, num, refreshMe, short } from "/js/lib.js";
 
 initChrome();
 
@@ -29,7 +29,7 @@ async function load() {
     (p) => `
       <a href="/p/${esc(p.id)}">
         <span>${esc(p.test?.appName || "A test")} <span class="muted small">· ${p.test?.isSample ? "sample · " : ""}${esc(ago(p.settledAt))}</span></span>
-        <span class="right">+${money(p.amount, p.asset)} · ${esc(p.settleMs)} ms</span>
+        <span class="right">+${money(p.amount, p.asset)} · ${millis(p.settleMs)}</span>
       </a>`,
   );
   const out = w.withdrawals.map(
@@ -38,7 +38,7 @@ async function load() {
         <span>To node ${esc(short(x.payee, 6, 4) || "unknown")} <span class="muted small">· ${esc(ago(x.settledAt || x.createdAt))}</span></span>
         <span class="right">${
           x.status === "paid"
-            ? `−${money(x.amount, x.asset)} · fee ${money(x.fee, x.asset, 8)} · ${esc(x.settleMs)} ms`
+            ? `−${money(x.amount, x.asset)} · fee ${money(x.fee, x.asset, 8)} · ${millis(x.settleMs)}`
             : `−${money(x.amount, x.asset)} · on its way`
         }</span>
       </div>`,
@@ -125,7 +125,7 @@ sendBtn.addEventListener("click", async () => {
   try {
     const { withdrawal: x } = await api("withdraw", { invoice: field.value });
     plan.innerHTML = `
-      <p class="notice good small">Sent. Your node got ${esc(money(x.amount, x.asset, 8))} in ${esc(x.settleMs.toLocaleString("en-US"))} ms, and the routing fees came to ${esc(money(x.fee, x.asset, 8))}.<br>
+      <p class="notice good small">Sent. Your node got ${esc(money(x.amount, x.asset, 8))} in ${millis(x.settleMs)}, and the routing fees came to ${esc(money(x.fee, x.asset, 8))}.<br>
       <span class="mono">Payment hash ${esc(short(x.paymentHash, 12, 8))}</span></p>`;
     field.value = "";
     sendBtn.hidden = true;

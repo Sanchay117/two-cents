@@ -3,7 +3,7 @@
 // - by anyone else: open the app, do the tasks, send a report, get paid.
 // Kopi Ledger's founder page is open to everyone, and its approvals are demo
 // payouts. Sample tests of real apps are approved as soon as a report is sent.
-import { $, $$, ago, api, deviceLabel, esc, fillMe, initChrome, money, noteHTML, num, refreshMe, reportHTML } from "/js/lib.js";
+import { $, $$, ago, api, deviceLabel, esc, fillMe, initChrome, millis, money, noteHTML, num, refreshMe, reportHTML } from "/js/lib.js";
 
 initChrome();
 
@@ -119,7 +119,7 @@ function ownerActions(r) {
       <p class="pay-status"></p>`;
   }
   if (r.status === "paid" && r.payout) {
-    return `<p class="paid-line ok">Paid ${money(r.payout.amount, t.asset)} in ${esc(r.payout.settleMs)} ms · <a href="/p/${esc(r.payout.id)}">receipt</a></p>`;
+    return `<p class="paid-line ok">Paid ${money(r.payout.amount, t.asset)} in ${millis(r.payout.settleMs)} · <a href="/p/${esc(r.payout.id)}">receipt</a></p>`;
   }
   return `<p class="paid-line muted">Declined, so the tester wasn't paid.</p>`;
 }

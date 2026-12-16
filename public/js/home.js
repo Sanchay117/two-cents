@@ -1,6 +1,6 @@
 // Home page: the sample report with a real "approve and pay" button,
 // live numbers, and the latest payouts.
-import { $, ago, api, countTo, esc, explorerTx, initChrome, money, noteHTML, reportHTML, short, waveBand } from "/js/lib.js";
+import { $, ago, api, countTo, esc, explorerTx, initChrome, millis, money, noteHTML, reportHTML, short, waveBand } from "/js/lib.js";
 
 initChrome();
 $("[data-hero-band]").innerHTML = waveBand({ lines: 18, amp: 58, height: 170, wavelength: 280 });
@@ -114,7 +114,7 @@ function renderNumbers() {
       <a href="/p/${esc(p.id)}"${isNew(p) ? ' class="fresh"' : ""}>
         <span class="amt">${money(p.amount, p.asset)}</span>
         <span>${esc(p.tester)} <span class="muted">· ${what(p)}</span></span>
-        <span class="ms">${esc(p.settleMs)} ms · ${esc(ago(p.settledAt))}</span>
+        <span class="ms">${millis(p.settleMs)} · ${esc(ago(p.settledAt))}</span>
       </a>`,
       )
       .join("") || `<p class="empty">No payouts yet. Approve the sample report above to make the first one.</p>`;

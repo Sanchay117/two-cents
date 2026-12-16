@@ -54,6 +54,12 @@ export function duration(seconds) {
   return m ? `${m} min ${s} s` : `${s} s`;
 }
 
+// How long a payment took to settle, grouped like the amounts: "3,776 ms".
+export function millis(ms) {
+  if (ms === null || ms === undefined) return "? ms";
+  return `${Number(ms).toLocaleString("en-US")} ms`;
+}
+
 export function ago(ms) {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
   if (s < 45) return "just now";
@@ -295,7 +301,7 @@ export function noteHTML(payout, channel, { animate = true, link = true } = {}) 
           </div>
         </div>
         <dl class="note-facts">
-          <div><dt>This payout took</dt><dd>${esc(payout.settleMs)} ms</dd></div>
+          <div><dt>This payout took</dt><dd>${millis(payout.settleMs)}</dd></div>
           <div><dt>Network fee</dt><dd>${esc(money(payout.fee, asset, 8))}</dd></div>
           <div><dt>Left in channel</dt><dd>${esc(left)}</dd></div>
         </dl>
