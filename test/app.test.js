@@ -385,6 +385,21 @@ test("with TIMES_SINCE set, payout times count only payouts from then on", async
   assert.equal(o.payouts, 5);
 });
 
+test("a receipt keeps the channel balance from right after its payment", async () => {
+  const app = await startApp();
+  const start = app.fiber.channel.payer;
+  // Fiber says Success a moment before the balances move, as on a small server.
+  app.fiber.nextPayment({ lag: 40 });
+  const first = (await app.visitor().post("/api/demo/pay")).body.payout;
+  const second = (await app.visitor().post("/api/demo/pay")).body.payout;
+  assert.equal(first.balanceAfter, start - first.amount);
+  assert.equal(second.balanceAfter, start - first.amount - second.amount);
+  // The first receipt still shows what was left after it, not today's balance.
+  const receipt = (await app.visitor().get(`/api/payouts/${first.id}`)).body;
+  assert.equal(receipt.payout.balanceAfter, start - first.amount);
+  assert.equal(receipt.channel.payerBalance, start - first.amount - second.amount);
+});
+
 test("a report is paid once, even when it's approved twice at the same moment", async () => {
   const app = await shared();
   const founder = app.visitor();

@@ -77,7 +77,11 @@ async function pay({ testerId, reportId, amount, asset, description, isDemo }) {
     }
     if (payment.status !== "Success") throw new Error(payment.failed_error || `Payment ${payment.status}`);
     settle(id, payment, Math.max(1, Math.round(performance.now() - started)));
-    if (before) await balanceAtMost(asset, before.payerBalance - amount);
+    // What the payer has left once the balances catch up, kept for the receipt.
+    // Payments, recycles and withdrawals go out one at a time, so the balance
+    // read here is the one right after this payment.
+    const after = before ? await balanceAtMost(asset, before.payerBalance - amount) : null;
+    if (after) db.prepare(`UPDATE payouts SET balance_after = ? WHERE id = ?`).run(after.payerBalance, id);
     return getPayout(id);
   } catch (err) {
     if (err.status === 504) throw err;
@@ -90,13 +94,16 @@ async function pay({ testerId, reportId, amount, asset, description, isDemo }) {
 // Fiber reports Success a moment before the channel's balances catch up (tens
 // of milliseconds on a small server). Waiting for them, for up to 2 seconds,
 // means the receipt and the next payout see the balance after this one.
+// Returns the channel once it has caught up, or null if it didn't in time.
 async function balanceAtMost(asset, target) {
   const until = performance.now() + 2_000;
   while (performance.now() < until) {
     const channel = await channelState(asset).catch(() => null);
-    if (!channel || channel.payerBalance <= target) return;
+    if (!channel) return null;
+    if (channel.payerBalance <= target) return channel;
     await sleep(20);
   }
+  return null;
 }
 
 // A payout that didn't go through. A report on a sample test has no founder

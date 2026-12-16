@@ -19,7 +19,7 @@ try {
   if (p.status !== "paid") {
     $("#note").innerHTML = `<p class="notice">${p.status === "failed" ? `This payout failed: ${esc(p.error)}` : "This payout hasn't settled yet."}</p>`;
   } else {
-    $("#note").innerHTML = noteHTML(p, channel, { link: false });
+    $("#note").innerHTML = noteHTML(p, { link: false });
   }
 
   const opened = channel?.fundingTx

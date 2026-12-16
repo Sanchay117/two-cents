@@ -57,8 +57,8 @@ export function duration(seconds) {
 // How long a payment took to settle, grouped like the amounts: "3,776 ms".
 // The no-break space keeps "ms" on the number's line when a sentence wraps.
 export function millis(ms) {
-  if (ms === null || ms === undefined) return "? ms";
-  return `${Number(ms).toLocaleString("en-US")} ms`;
+  if (ms === null || ms === undefined) return "?\u00a0ms";
+  return `${Number(ms).toLocaleString("en-US")}\u00a0ms`;
 }
 
 export function ago(ms) {
@@ -69,6 +69,20 @@ export function ago(ms) {
   const h = Math.round(m / 60);
   if (h < 24) return `${h} h ago`;
   return `${Math.round(h / 24)} d ago`;
+}
+
+// When a payment settled, in the visitor's own time zone unless one is given:
+// "Dec 16, 2026, 11:22 AM GMT+5:30".
+export function when(ms, timeZone) {
+  return new Date(ms).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone,
+    timeZoneName: "short",
+  });
 }
 
 export const short = (hash, head = 10, tail = 6) => (hash ? `${hash.slice(0, head)}…${hash.slice(-tail)}` : "");
@@ -275,7 +289,7 @@ export function reportHTML(report, test, { tag = "Report", actions = "", id } = 
 
 const MICRO = "TWO CENTS · PAID OVER FIBER NETWORK · CKB TESTNET · NO CASH VALUE · ";
 
-export function noteHTML(payout, channel, { animate = true, link = true } = {}) {
+export function noteHTML(payout, { animate = true, link = true } = {}) {
   const test = payout.test;
   const what =
     test && test.id !== "sample"
@@ -284,7 +298,12 @@ export function noteHTML(payout, channel, { animate = true, link = true } = {}) 
         ? "for a sample report (a demo payout)"
         : "";
   const asset = payout.asset || "CKB";
-  const left = channel ? money(channel.payerBalance, channel.asset) : "unknown";
+  // Kept when the payout was made. Older payouts have none, and today's
+  // balance would say nothing about them, so their notes leave it out.
+  const left = payout.balanceAfter == null ? null : money(payout.balanceAfter, asset);
+  const settled = payout.settledAt
+    ? `<p class="note-serial"><span>Settled</span><time datetime="${new Date(payout.settledAt).toISOString()}">${esc(when(payout.settledAt))}</time></p>`
+    : "";
   return `
     <article class="note${animate ? " printing" : ""}" aria-label="Payout receipt">
       <div class="note-inner">
@@ -301,14 +320,43 @@ export function noteHTML(payout, channel, { animate = true, link = true } = {}) 
             <div class="stamp${animate ? " thump" : ""}">Paid</div>
           </div>
         </div>
-        <dl class="note-facts">
+        <dl class="note-facts${left ? "" : " two"}">
           <div><dt>This payout took</dt><dd>${millis(payout.settleMs)}</dd></div>
           <div><dt>Network fee</dt><dd>${esc(money(payout.fee, asset, 8))}</dd></div>
-          <div><dt>Left in channel</dt><dd>${esc(left)}</dd></div>
+          ${left ? `<div><dt>Left in channel</dt><dd>${esc(left)}</dd></div>` : ""}
         </dl>
+        ${settled}
         <p class="note-serial"><span>Payment hash</span>${esc(payout.paymentHash)}</p>
         <div class="note-micro bottom" aria-hidden="true">${MICRO.repeat(6)}</div>
       </div>
     </article>
     ${link ? `<p class="note-link small"><a href="/p/${esc(payout.id)}">Open this receipt</a> · it has its own link you can share.</p>` : ""}`;
 }
+
+// ---------- the sample founder page ----------
+//
+// Kopi Ledger's founder page (/t/sample) is shared by every visitor, so its
+// reports stay "waiting" on the server for the next one. The payouts this
+// browser made from it are kept here, so the page still shows them as paid
+// after a reload. `storage` is for the tests; pages use localStorage.
+const SAMPLE_PAID = "two-cents-sample-paid";
+
+export function samplePayouts(storage) {
+  try {
+    return JSON.parse((storage ?? globalThis.localStorage).getItem(SAMPLE_PAID)) || {};
+  } catch {
+    return {};
+  }
+}
+
+export function keepSamplePayout(reportId, payout, storage) {
+  try {
+    const kept = { ...samplePayouts(storage), [reportId]: payout };
+    (storage ?? globalThis.localStorage).setItem(SAMPLE_PAID, JSON.stringify(kept));
+  } catch {
+    // Storage can be off (some private windows); the page then forgets on reload.
+  }
+}
+
+export const withSamplePayouts = (reports, paid) =>
+  reports.map((r) => (paid[r.id] ? { ...r, status: "paid", payout: paid[r.id] } : r));

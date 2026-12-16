@@ -3,7 +3,25 @@
 // - by anyone else: open the app, do the tasks, send a report, get paid.
 // Kopi Ledger's founder page is open to everyone, and its approvals are demo
 // payouts. Sample tests of real apps are approved as soon as a report is sent.
-import { $, $$, ago, api, deviceLabel, esc, fillMe, initChrome, millis, money, noteHTML, num, refreshMe, reportHTML } from "/js/lib.js";
+import {
+  $,
+  $$,
+  ago,
+  api,
+  deviceLabel,
+  esc,
+  fillMe,
+  initChrome,
+  keepSamplePayout,
+  millis,
+  money,
+  noteHTML,
+  num,
+  refreshMe,
+  reportHTML,
+  samplePayouts,
+  withSamplePayouts,
+} from "/js/lib.js";
 
 initChrome();
 
@@ -25,6 +43,9 @@ async function load() {
     return;
   }
   document.title = `${state.test.appName} · Two Cents`;
+  // The sample founder page is shared, so the server keeps its reports
+  // waiting; the ones this browser paid show as paid (see lib.js).
+  if (state.isSampleFounder) state.reports = withSamplePayouts(state.reports, samplePayouts());
   if ((state.isOwner && !preview) || state.isSampleFounder) renderOwner();
   else renderTester();
 }
@@ -193,12 +214,13 @@ async function onReportClick(event) {
   try {
     if (approve) {
       // A sample report stays "waiting" on the server, so the next visitor can
-      // approve it too; only this page shows it as paid.
+      // approve it too; this browser keeps it as paid.
       const res = sample ? await api("demo/pay", { reportId }) : await api(`reports/${reportId}/approve`, {});
       const payout = res.payout;
       report.status = "paid";
       report.payout = { id: payout.id, amount: payout.amount, settleMs: payout.settleMs, paymentHash: payout.paymentHash };
-      slip.querySelector(".slip-receipt").innerHTML = noteHTML(payout, res.channel ?? res.after);
+      if (sample) keepSamplePayout(reportId, report.payout);
+      slip.querySelector(".slip-receipt").innerHTML = noteHTML(payout);
     } else {
       if (!sample) await api(`reports/${reportId}/decline`, {});
       report.status = "declined";
@@ -404,8 +426,8 @@ async function renderMyReport() {
   $("#main").innerHTML = `${top}${reportHTML({ ...r, flags: [] }, t, { tag: "Your report" })}`;
 
   if (r.status === "paid" && r.payout) {
-    const { payout, channel } = await api(`payouts/${r.payout.id}`).catch(() => ({}));
-    if (payout) $("#my-note").innerHTML = noteHTML(payout, channel);
+    const { payout } = await api(`payouts/${r.payout.id}`).catch(() => ({}));
+    if (payout) $("#my-note").innerHTML = noteHTML(payout);
   }
   clearInterval(pollHandle);
   if (r.status === "waiting") pollHandle = setInterval(checkMyReport, 6000);

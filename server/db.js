@@ -112,6 +112,11 @@ for (const table of ["tests", "payouts"]) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   if (!columns.includes("asset")) db.exec(`ALTER TABLE ${table} ADD COLUMN asset TEXT NOT NULL DEFAULT 'CKB'`);
 }
+// The payer's side of the channel right after a payout, for its receipt.
+// Payouts made before Dec 16, 2026 don't have it.
+if (!db.prepare(`PRAGMA table_info(payouts)`).all().some((c) => c.name === "balance_after")) {
+  db.exec(`ALTER TABLE payouts ADD COLUMN balance_after INTEGER`);
+}
 
 // At most one pending or paid payout per report, enforced by the database too.
 try {

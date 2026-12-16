@@ -223,6 +223,8 @@ function publicPayout(p) {
     invoice: p.invoice,
     fee: p.fee,
     settleMs: p.settle_ms,
+    // What was left on Two Cents' side of the channel right after this payout.
+    balanceAfter: p.balance_after ?? null,
     isDemo: !!p.is_demo,
     test: test
       ? { id: test.id, appName: test.app_name, isSample: !!test.is_sample }

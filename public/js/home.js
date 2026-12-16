@@ -62,7 +62,7 @@ async function pay() {
   try {
     const { payout, before, after } = await api("demo/pay", {});
     const slot = $("#sample-slip .slip-receipt");
-    slot.innerHTML = noteHTML(payout, after);
+    slot.innerHTML = noteHTML(payout);
     status.innerHTML = before && after
       ? `Paid. Two Cents' side of the channel went from ${money(before.payerBalance, before.asset)} to ${money(after.payerBalance, after.asset)}.`
       : "Paid.";
