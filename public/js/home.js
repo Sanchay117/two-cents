@@ -21,13 +21,17 @@ async function load() {
 }
 
 function renderProof() {
-  const { asset, channel, medianMs, fastestMs, slowestMs, nodesOnline, timedPayouts = overview.payouts } = overview;
+  const { asset, channel, medianMs, fastestMs, slowestMs, nodesOnline, timesSince, timedPayouts = overview.payouts } = overview;
   // Visitors hold their own receipt up against the median, so say what it covers and how far times spread.
-  const n = timedPayouts.toLocaleString("en-US");
+  const n = `${timedPayouts.toLocaleString("en-US")} ${timedPayouts === 1 ? "payout" : "payouts"}`;
+  // The live site counts from its move to its server (TIMES_SINCE): its first payouts ran on a laptop.
+  const counted = timesSince
+    ? `the ${n} on this server since ${new Date(timesSince).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`
+    : `${n} so far`;
   const spread =
     timedPayouts > 1 && fastestMs != null && slowestMs != null
-      ? `That's the middle of ${n} payouts so far, including demos. The fastest took ${millis(fastestMs)}, the slowest ${millis(slowestMs)}.`
-      : `Based on ${n} successful ${timedPayouts === 1 ? "payout" : "payouts"}, including demos.`;
+      ? `That's the middle of ${counted}, including demos. The fastest took ${millis(fastestMs)}, the slowest ${millis(slowestMs)}.`
+      : `Based on ${counted}, including demos.`;
   const timing = medianMs == null ? "" : ` · ${medianMs.toLocaleString("en-US")}&nbsp;ms median<br>
     ${spread}`;
   $("#proof").innerHTML = !nodesOnline

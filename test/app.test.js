@@ -332,6 +332,7 @@ test("the overview takes the median, fastest and slowest of successful payout ti
   assert.equal(none.medianMs, null);
   assert.equal(none.fastestMs, null);
   assert.equal(none.slowestMs, null);
+  assert.equal(none.timesSince, null);
   add.run("first", CKB, "paid", 64, 1, 1);
   assert.equal((await overview()).medianMs, 64);
   add.run("second", CKB, "paid", 51, 0, 2);
@@ -355,6 +356,33 @@ test("the overview takes the median, fastest and slowest of successful payout ti
   assert.equal(even.medianMs, 57.5);
   assert.equal(even.fastestMs, 22);
   assert.equal(even.slowestMs, 2122);
+});
+
+test("with TIMES_SINCE set, payout times count only payouts from then on", async (t) => {
+  // The live site's first payouts ran on a laptop, faster than its server has been.
+  const app = await startApp({ TIMES_SINCE: "2026-12-09T13:34:00Z" });
+  const viewer = app.visitor();
+  const db = new DatabaseSync(app.dbPath);
+  t.after(() => db.close());
+  const add = db.prepare(
+    `INSERT INTO payouts (id, tester_id, amount, status, settle_ms, is_demo, created_at)
+     VALUES (?, 'sample-tester', ?, 'paid', ?, 1, ?)`,
+  );
+  const onLaptop = Date.UTC(2026, 11, 7, 9, 4);
+  const onServer = Date.UTC(2026, 11, 9, 13, 34);
+  add.run("laptop-fast", CKB, 16, onLaptop);
+  add.run("laptop-slow", CKB, 31, onLaptop + 1);
+  add.run("server-first", CKB, 35, onServer);
+  add.run("server-middle", CKB, 90, onServer + 1);
+  add.run("server-slow", CKB, 2122, onServer + 2);
+  const o = (await viewer.get("/api/overview")).body;
+  assert.equal(o.timesSince, "2026-12-09T13:34:00.000Z");
+  assert.equal(o.timedPayouts, 3);
+  assert.equal(o.medianMs, 90);
+  assert.equal(o.fastestMs, 35);
+  assert.equal(o.slowestMs, 2122);
+  // The other numbers still count every payout.
+  assert.equal(o.payouts, 5);
 });
 
 test("a report is paid once, even when it's approved twice at the same moment", async () => {

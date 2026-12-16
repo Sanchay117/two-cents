@@ -19,7 +19,7 @@ The home page has a labelled sample report. Approving it makes a real Fiber paym
 Real, on CKB testnet:
 
 - Two Fiber nodes (`fnn` v0.11.0-rc1, the official release build): a payer node and a wallet node, joined by a private channel that was opened on chain once.
-- Every payout is a Fiber payment. The wallet node makes an invoice, the payer node pays it, and the server waits for Fiber to report success. On a laptop running both nodes (Dec 7 and 8), payouts settled in 15 to 31 ms with a fee of 0. Since Dec 9 the live site has run on a small Google Cloud VM, where its 24 payouts up to Dec 16 took 35 ms to 2,122 ms, 18 of them under 200 ms. The median, fastest and slowest on the home page also count the 8 laptop payouts in the live database.
+- Every payout is a Fiber payment. The wallet node makes an invoice, the payer node pays it, and the server waits for Fiber to report success. On a laptop running both nodes (Dec 7 and 8), payouts settled in 15 to 31 ms with a fee of 0. Since Dec 9 the live site has run on a small Google Cloud VM, where its 24 payouts up to Dec 16 took 35 ms to 2,122 ms, 18 of them under 200 ms. The home page's median, fastest and slowest count only the server's payouts, through the `TIMES_SINCE` setting.
 - Payouts in a token work too. On the same laptop, started with `PAYOUT_ASSET=cWBTC`, the app paid testers in cWBTC (a test token from Fiber's own guide) over a channel funded with it, in 16 to 18 ms.
 - Withdrawals to your own Fiber node. Testers' earnings sit in the wallet node until they paste an invoice from their own testnet node on `/wallet`. The payment crosses the public network through CkbaNode-1, a public node from [Fiber's guide](https://github.com/nervosnetwork/fiber/blob/develop/docs/public-nodes.md). On Dec 7 a test visitor withdrew 1.5 CKB to an invoice made on CkbaNode-2, a node we don't run: it arrived in 1,065 ms with 0.0015 CKB in fees.
 
@@ -139,6 +139,11 @@ sh deploy/pull.sh root@OLD-IP
 
 3. Move them to the new server with `sh deploy/push.sh root@NEW-IP --move-nodes`.
 4. Delete the old server, which stops its charges: `sh deploy/gcp.sh down <old-project>`, with gcloud signed in to the old account.
+5. Optional: payouts on the new machine can be faster or slower than on the old one. To have the home page's median, fastest and slowest count only the new server's, set `TIMES_SINCE` to when it took over (in UTC). The live site does this, because its first payouts ran on a laptop:
+
+```bash
+ssh root@NEW-IP "mkdir -p /etc/systemd/system/two-cents.service.d && printf '[Service]\nEnvironment=TIMES_SINCE=2026-12-09T13:34:00Z\n' > /etc/systemd/system/two-cents.service.d/times-since.conf && systemctl daemon-reload && systemctl restart two-cents"
+```
 
 The nodes keep their keys and channels, so nothing changes on the Fiber side. An sslip.io address changes with the IP and a domain name doesn't, which is why the live site uses one. Between step 1 and step 3 the new server answers without its nodes, so its payouts fail for those few minutes.
 
@@ -217,4 +222,4 @@ There are no accounts. On a visitor's first visit the server makes a random id a
 | `deploy/` | Put it on an Ubuntu server: a Google Cloud VM, setup, push, pull, systemd services, Caddy |
 | `test/app.test.js` | `npm test`: the real server against a fake pair of Fiber nodes |
 
-Settings, all optional: `PORT` (4317), `HOST` (`127.0.0.1` on a server, so only the proxy can reach the app; every interface by default), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `TRUST_PROXY` (`1` only behind your own reverse proxy, so the limits per address see visitors' real addresses and the app knows which requests came over HTTPS), `RECYCLE_AT` (when to pay demo money back to the payer, in whole tokens of the payout currency; 200 CKB by default), `SAMPLE_PAYOUTS_PER_DAY` (how many reports the sample tests pay for in any 24 hours, across everyone; 100), `SETTLE_WAIT_MS` (how long a request waits for a payment before saying it's still settling; 30000), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `FIBER_HUB_PUBKEY` (the public node withdrawals leave through; CkbaNode-1 by default), `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.
+Settings, all optional: `PORT` (4317), `HOST` (`127.0.0.1` on a server, so only the proxy can reach the app; every interface by default), `PAYOUT_ASSET` (`CKB`, or `cWBTC` or `RUSD` once a channel in that token is open), `TRUST_PROXY` (`1` only behind your own reverse proxy, so the limits per address see visitors' real addresses and the app knows which requests came over HTTPS), `RECYCLE_AT` (when to pay demo money back to the payer, in whole tokens of the payout currency; 200 CKB by default), `SAMPLE_PAYOUTS_PER_DAY` (how many reports the sample tests pay for in any 24 hours, across everyone; 100), `SETTLE_WAIT_MS` (how long a request waits for a payment before saying it's still settling; 30000), `TIMES_SINCE` (a date and time such as `2026-12-09T13:34:00Z`: the home page's median, fastest and slowest payout times count only payouts from then on; every payout when unset), `FIBER_PAYER_RPC`, `FIBER_WALLET_RPC`, `FIBER_HUB_PUBKEY` (the public node withdrawals leave through; CkbaNode-1 by default), `CKB_RPC_URL`, `FIBER_DIR`, `DATA_DIR`, `DB_PATH`.

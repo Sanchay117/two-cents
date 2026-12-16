@@ -140,3 +140,15 @@ export const SAMPLE_PAYOUTS_PER_DAY = Number(process.env.SAMPLE_PAYOUTS_PER_DAY 
 // answering "still settling". The payment carries on, and is checked every
 // 5 seconds until Fiber says how it ended. The tests shorten it.
 export const SETTLE_WAIT_MS = Number(process.env.SETTLE_WAIT_MS || 30_000);
+
+// The home page's median, fastest and slowest payout times count only payouts
+// from this moment on when it's set, e.g. TIMES_SINCE=2026-12-09T13:34:00Z.
+// The live site sets it to when it moved to its server: its first payouts ran
+// on a laptop and were faster than the server has ever been.
+export const TIMES_SINCE = (() => {
+  const value = process.env.TIMES_SINCE;
+  if (!value) return null;
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) throw new Error(`TIMES_SINCE must be a date and time like 2026-12-09T13:34:00Z, not "${value}"`);
+  return time;
+})();

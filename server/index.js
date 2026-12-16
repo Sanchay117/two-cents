@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { randomUUID, randomInt } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-import { ASSETS, HOST, PAYOUT_ASSET, PORT, ROOT_DIR, SAMPLE_PAYOUTS_PER_DAY, TRUST_PROXY } from "./config.js";
+import { ASSETS, HOST, PAYOUT_ASSET, PORT, ROOT_DIR, SAMPLE_PAYOUTS_PER_DAY, TIMES_SINCE, TRUST_PROXY } from "./config.js";
 import { balanceOf, db, now } from "./db.js";
 import { channelState, getPayout, payTester, payer, wallet } from "./payouts.js";
 import { DEMO_AMOUNT, SAMPLE, isFounderSample, seedSample } from "./seed.js";
@@ -316,8 +316,7 @@ route("GET", /^\/api\/me$/, (req, res, p) => {
 route("GET", /^\/api\/overview$/, async () => {
   const paid = db
     .prepare(
-      `SELECT COUNT(*) AS n, COUNT(settle_ms) AS timed, SUM(is_demo = 0) AS real,
-         MIN(settle_ms) AS fastest, MAX(settle_ms) AS slowest,
+      `SELECT COUNT(*) AS n, SUM(is_demo = 0) AS real,
          SUM(CASE WHEN asset = ? THEN amount ELSE 0 END) AS total,
          COUNT(DISTINCT CASE WHEN is_demo = 0 THEN tester_id END) AS testers
        FROM payouts WHERE status = 'paid'`,
@@ -327,17 +326,21 @@ route("GET", /^\/api\/overview$/, async () => {
   const realReports = db
     .prepare(`SELECT COUNT(*) AS n FROM reports r JOIN tests t ON t.id = r.test_id WHERE t.is_sample = 0`)
     .get().n;
+  // Payout times count every successful payout, or only those from TIMES_SINCE on.
+  const timed = `FROM payouts WHERE status = 'paid' AND settle_ms IS NOT NULL AND created_at >= ?`;
+  const since = TIMES_SINCE ?? 0;
+  const times = db.prepare(`SELECT COUNT(*) AS n, MIN(settle_ms) AS fastest, MAX(settle_ms) AS slowest ${timed}`).get(since);
   // Average the middle pair for even counts, or just the middle time for odd counts.
-  const middleCount = paid.timed % 2 === 0 ? 2 : 1;
-  const medianMs = paid.timed
+  const middleCount = times.n % 2 === 0 ? 2 : 1;
+  const medianMs = times.n
     ? db
         .prepare(
           `SELECT AVG(settle_ms) AS ms FROM (
-             SELECT settle_ms FROM payouts WHERE status = 'paid' AND settle_ms IS NOT NULL
+             SELECT settle_ms ${timed}
              ORDER BY settle_ms LIMIT ? OFFSET ?
            )`,
         )
-        .get(middleCount, (paid.timed - middleCount) / 2).ms
+        .get(since, middleCount, (times.n - middleCount) / 2).ms
     : null;
   const recent = db
     .prepare(`SELECT * FROM payouts WHERE status = 'paid' ORDER BY settled_at DESC LIMIT 6`)
@@ -363,9 +366,10 @@ route("GET", /^\/api\/overview$/, async () => {
     totalPaid: paid.total || 0,
     medianMs,
     // The spread around the median, so a visitor whose payout took longer can see it's in range.
-    fastestMs: paid.fastest ?? null,
-    slowestMs: paid.slowest ?? null,
-    timedPayouts: paid.timed,
+    fastestMs: times.fastest ?? null,
+    slowestMs: times.slowest ?? null,
+    timedPayouts: times.n,
+    timesSince: TIMES_SINCE === null ? null : new Date(TIMES_SINCE).toISOString(),
     channel,
     sample: {
       test: publicTest(testRow(SAMPLE.testId)),
