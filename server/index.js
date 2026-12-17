@@ -8,7 +8,17 @@ import { ASSETS, HOST, PAYOUT_ASSET, PORT, ROOT_DIR, SAMPLE_PAYOUTS_PER_DAY, TIM
 import { balanceOf, db, now } from "./db.js";
 import { channelState, getPayout, payTester, payer, wallet } from "./payouts.js";
 import { DEMO_AMOUNT, SAMPLE, isFounderSample, seedSample } from "./seed.js";
-import { maxWithdrawal, previewWithdrawal, publicWithdrawal, withdraw } from "./withdrawals.js";
+import {
+  forgetNode,
+  forwardError,
+  forwardFor,
+  maxWithdrawal,
+  previewWithdrawal,
+  publicWithdrawal,
+  saveNode,
+  savedNode,
+  withdraw,
+} from "./withdrawals.js";
 
 seedSample();
 
@@ -234,6 +244,8 @@ function publicPayout(p) {
     createdAt: p.created_at,
     settledAt: p.settled_at,
     error: p.error,
+    // If the tester saved their own node, the payment that took it on there.
+    forward: forwardFor(p.id),
   };
 }
 
@@ -591,6 +603,7 @@ route("GET", /^\/api\/wallet$/, (req, res, p) => {
     balances[asset] = balanceOf(p.id, asset);
     withdrawable[asset] = Math.max(0, maxWithdrawal(balances[asset]));
   }
+  const node = savedNode(p.id);
   return {
     handle: p.handle,
     balances,
@@ -599,7 +612,21 @@ route("GET", /^\/api\/wallet$/, (req, res, p) => {
     withdrawals,
     waiting,
     myTests: mine,
+    node: node ? { pubkey: node } : null,
+    forwardError: forwardError(p.id),
   };
+});
+
+// Saving your own node: Two Cents plans a payment there first (nothing is
+// sent), then sends each payout on to it by itself.
+route("POST", /^\/api\/node$/, async (req, res, p) => {
+  const body = await readJson(req);
+  return { node: await saveNode(p.id, body.pubkey) };
+});
+
+route("POST", /^\/api\/node\/forget$/, (req, res, p) => {
+  forgetNode(p.id);
+  return { node: null };
 });
 
 // Withdrawing to your own Fiber node: check the pasted invoice and plan the

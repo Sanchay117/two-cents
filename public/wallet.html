@@ -31,10 +31,26 @@
           <div class="card hatched stack">
             <p class="eyebrow">Your balance</p>
             <div class="big-number" id="balance">…</div>
-            <p class="small muted">Testnet coins with no cash value, held for you in Two Cents' wallet node until you withdraw them.</p>
+            <p class="small muted" id="balance-note">Testnet coins with no cash value, held for you in Two Cents' wallet node until you withdraw them.</p>
           </div>
+          <form class="card stack withdraw" id="node" novalidate>
+            <p class="eyebrow">Get paid straight to your Fiber node</p>
+            <div id="node-saved" class="stack" hidden></div>
+            <label id="node-field">Your node's ID <span class="hint">The <code>pubkey</code> that <code>node_info</code> shows. Save it once and each payout goes on to your node by itself, with no invoice to make.</span>
+              <textarea name="pubkey" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="02… or 03…"></textarea>
+            </label>
+            <p class="error" id="node-error" role="alert"></p>
+            <div class="btn-row">
+              <button class="btn" type="submit" id="node-save">Check and save</button>
+              <button class="btn ghost" type="button" id="node-forget" hidden>Stop sending to this node</button>
+            </div>
+            <details class="small" id="node-help">
+              <summary>What your node needs</summary>
+              <p>A Fiber testnet node (<code>fnn</code> v0.11) with a channel to CkbaNode-1 or CkbaNode-2 that has room to receive, as in steps 1 and 2 under "How to get an invoice" below. Two Cents checks it can find a route before saving.</p>
+            </details>
+          </form>
           <form class="card stack withdraw" id="withdraw" novalidate>
-            <p class="eyebrow">Withdraw to your own Fiber node</p>
+            <p class="eyebrow">Or withdraw with an invoice</p>
             <label>Invoice from your node <span class="hint" id="withdraw-hint">Make it on Fiber testnet, for the amount you want.</span>
               <textarea name="invoice" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="fibt…"></textarea>
             </label>

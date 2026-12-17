@@ -1,5 +1,6 @@
 // Your page: what you've earned, what's waiting, the tests you posted, and
-// withdrawing to your own Fiber node.
+// getting it out to your own Fiber node: by itself to a node you saved, or
+// with an invoice.
 import { $, ago, api, esc, fillMe, initChrome, millis, money, num, refreshMe, short } from "/js/lib.js";
 
 initChrome();
@@ -32,15 +33,14 @@ async function load() {
         <span class="right">+${money(p.amount, p.asset)} · ${millis(p.settleMs)}</span>
       </a>`,
   );
+  // The fee and time go under the label: beside the amount they'd crush it on a phone.
   const out = w.withdrawals.map(
     (x) => `
       <div class="row">
-        <span>To node ${esc(short(x.payee, 6, 4) || "unknown")} <span class="muted small">· ${esc(ago(x.settledAt || x.createdAt))}</span></span>
-        <span class="right">${
-          x.status === "paid"
-            ? `−${money(x.amount, x.asset)} · fee ${money(x.fee, x.asset, 8)} · ${millis(x.settleMs)}`
-            : `−${money(x.amount, x.asset)} · on its way`
-        }</span>
+        <span>${x.kind === "auto" ? "Sent on to" : "Withdrawn to"} ${esc(short(x.payee, 6, 4) || "your node")} <span class="muted small">· ${esc(ago(x.settledAt || x.createdAt))} · ${
+          x.status === "paid" ? `fee ${money(x.fee, x.asset, 8)} · ${millis(x.settleMs)}` : "on its way"
+        }</span></span>
+        <span class="right">−${money(x.amount, x.asset)}</span>
       </div>`,
   );
   const waiting = w.waiting.map(
@@ -59,17 +59,69 @@ async function load() {
   );
   $("#lists").innerHTML = [
     block("Payouts", paid, `Nothing yet. <a href="/tests">Take a test</a> to earn your first.`),
-    ...(out.length ? [block("Withdrawals", out, "")] : []),
+    ...(out.length ? [block("Sent to your node", out, "")] : []),
     block("Reports you sent for approval", waiting, "None of your reports are waiting for approval."),
     block(`<a href="/reports">Reports on tests you posted</a>`, mine, `None yet. <a href="/new">Post a test</a>.`),
   ].join("");
+  showNode(w);
 }
 
-try {
-  await load();
-} catch (err) {
-  $("#lists").innerHTML = `<p class="error">${esc(err.message)}</p>`;
+// ---------- your node ----------
+// Saved: each payout goes on to it by itself (a keysend payment, so no invoice).
+
+const nodeForm = $("#node");
+const nodeField = nodeForm.elements.pubkey;
+const nodeError = $("#node-error");
+const saveBtn = $("#node-save");
+const forgetBtn = $("#node-forget");
+
+function showNode(w) {
+  const saved = w.node?.pubkey;
+  $("#node-field").hidden = !!saved;
+  $("#node-help").hidden = !!saved;
+  saveBtn.hidden = !!saved;
+  forgetBtn.hidden = !saved;
+  $("#node-saved").hidden = !saved;
+  $("#node-saved").innerHTML = saved
+    ? `<p>Each payout goes on to your node <span class="mono">${esc(short(saved, 8, 6))}</span> as soon as it's paid, over Fiber.</p>
+       ${w.forwardError ? `<p class="notice small">${esc(w.forwardError)}</p>` : ""}`
+    : "";
+  $("#balance-note").textContent = saved
+    ? "Testnet coins with no cash value. A little stays here each time: up to 0.5% is held back for routing fees while a payment travels, and what the fees don't use goes on with the next payout."
+    : "Testnet coins with no cash value, held for you in Two Cents' wallet node until you withdraw them.";
 }
+
+nodeForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  nodeError.textContent = "";
+  saveBtn.disabled = true;
+  saveBtn.textContent = "Finding a route…";
+  try {
+    await api("node", { pubkey: nodeField.value });
+    nodeField.value = "";
+    // What you already hold goes on now: give it a moment before showing the lists.
+    await load();
+    setTimeout(() => load().then(refreshMe).catch(() => {}), 1_500);
+  } catch (err) {
+    nodeError.textContent = err.message;
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = "Check and save";
+  }
+});
+
+forgetBtn.addEventListener("click", async () => {
+  nodeError.textContent = "";
+  forgetBtn.disabled = true;
+  try {
+    await api("node/forget", {});
+    await load();
+  } catch (err) {
+    nodeError.textContent = err.message;
+  } finally {
+    forgetBtn.disabled = false;
+  }
+});
 
 // ---------- withdrawing ----------
 // Two steps: Check invoice asks Fiber to plan the route and price it, without
@@ -155,3 +207,10 @@ changeBtn.addEventListener("click", () => {
   step("paste");
   field.focus();
 });
+
+// Last, once everything load() touches is set up.
+try {
+  await load();
+} catch (err) {
+  $("#lists").innerHTML = `<p class="error">${esc(err.message)}</p>`;
+}

@@ -8,11 +8,14 @@
 //
 // Their node needs a channel with room to receive the amount, for example
 // one with CkbaNode-1 or CkbaNode-2, the public nodes in Fiber's docs.
+//
+// Or a tester saves their node's ID once, and Two Cents sends each payout on
+// to it by itself (forward(), at the bottom of this file).
 import { randomUUID } from "node:crypto";
-import { ASSETS, CURRENCY, SETTLE_WAIT_MS } from "./config.js";
+import { ASSETS, CURRENCY, PAYOUT_ASSET, SETTLE_WAIT_MS } from "./config.js";
 import { balanceOf, db, now } from "./db.js";
 import { big, hex, invoiceAttr, scriptMolecule } from "./fiber.js";
-import { payer, serial, wallet } from "./payouts.js";
+import { onPaid, payer, serial, wallet } from "./payouts.js";
 
 const refuse = (status, message) => Object.assign(new Error(message), { status });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -214,8 +217,12 @@ export function getWithdrawal(id) {
 }
 
 export function publicWithdrawal(w) {
+  if (!w) return null;
   return {
     id: w.id,
+    // "invoice": the tester pasted one. "auto": Two Cents sent it to their saved node.
+    kind: w.kind,
+    payoutId: w.payout_id,
     amount: w.amount,
     asset: w.asset,
     fee: w.fee,
@@ -228,3 +235,165 @@ export function publicWithdrawal(w) {
     settledAt: w.settled_at,
   };
 }
+
+// ---------- straight to the tester's own node ----------
+//
+// A tester saves their node's ID: its public key, which node_info shows as
+// "pubkey". Two Cents asks Fiber to plan a payment there first (a dry run),
+// then sends what they hold, and each payout after it, as a keysend payment.
+// A keysend payment is addressed to the node itself, so the tester doesn't
+// make an invoice each time; their node accepts it as it is.
+//
+//   wallet node -> payer node -> CkbaNode-1 (public) -> ... -> their node
+//
+// Each one takes everything they hold in that currency, less the 0.5% fee cap
+// held back while it travels. What the cap didn't need goes with the next.
+
+const PUBKEY = /^0[23][0-9a-f]{64}$/;
+
+export const savedNode = (personId) =>
+  db.prepare(`SELECT node_pubkey FROM people WHERE id = ?`).get(personId)?.node_pubkey || null;
+
+// Saving asks Fiber to plan a route, so it's limited like withdrawing is.
+const saves = new Map();
+function allowSave(personId) {
+  const t = now();
+  const hits = (saves.get(personId) || []).filter((h) => t - h < 3_600_000);
+  if (hits.length >= 30) return false;
+  hits.push(t);
+  saves.set(personId, hits);
+  return true;
+}
+
+export async function saveNode(personId, pasted) {
+  // Copied from node_info's output it can come with quotes, a line break or
+  // 0x in front.
+  const pubkey = String(pasted ?? "")
+    .replace(/[\s"']/g, "")
+    .toLowerCase()
+    .replace(/^0x/, "");
+  if (!pubkey) throw refuse(400, "Paste your node's ID first: the pubkey that node_info shows.");
+  if (!PUBKEY.test(pubkey)) {
+    throw refuse(400, "That isn't a Fiber node ID. It's the pubkey that node_info shows: 66 characters of 0 to 9 and a to f, starting with 02 or 03.");
+  }
+  if ((await ourNodes()).includes(pubkey)) throw refuse(400, "That's one of Two Cents' own nodes. Paste your node's ID.");
+  if (!allowSave(personId)) throw refuse(429, "That's a lot of checks at once. Try again in a while.");
+
+  // Planned for what they hold now, or a sample test's reward if that's more.
+  const asset = PAYOUT_ASSET;
+  const amount = Math.max(maxWithdrawal(balanceOf(personId, asset)), Number(ASSETS[asset].sample));
+  const udt = ASSETS[asset].udtScript;
+  try {
+    await wallet.sendPayment({
+      target_pubkey: pubkey,
+      amount: hex(amount),
+      keysend: true,
+      max_fee_amount: hex(feeCap(amount)),
+      dry_run: true,
+      ...(udt && { udt_type_script: udt }),
+    });
+  } catch (err) {
+    if (/fetch failed|ECONNREFUSED/.test(String(err.cause || err.message))) throw err;
+    if (/max outbound liquidity/i.test(err.message)) {
+      throw refuse(503, "Two Cents' route out is short of funds right now, so it can't send to your node. Try again later.");
+    }
+    if (/no path found|Failed to build route/i.test(err.message)) {
+      throw refuse(
+        422,
+        `Fiber couldn't find a way to that node for ${show(amount, asset)}. It needs a public channel with room to receive that much, for example one with CkbaNode-1 or CkbaNode-2.`,
+      );
+    }
+    throw refuse(502, `Fiber couldn't plan a payment to that node. It said: ${String(err.message).replace(/^send_payment:\s*/, "")}`);
+  }
+  db.prepare(`UPDATE people SET node_pubkey = ? WHERE id = ?`).run(pubkey, personId);
+  // What they hold goes now. Payouts go as they settle (see onPaid below).
+  for (const held of Object.keys(ASSETS)) {
+    if (balanceOf(personId, held) > 0) forward(personId, held).catch(() => {});
+  }
+  return { pubkey };
+}
+
+export function forgetNode(personId) {
+  db.prepare(`UPDATE people SET node_pubkey = NULL WHERE id = ?`).run(personId);
+}
+
+// Sends everything a person holds in one currency to their saved node. It goes
+// through the payment queue like everything else, and never throws: if it
+// fails, the money stays in their balance and goes with the next payout.
+export function forward(personId, asset, payoutId = null) {
+  return serial(async () => {
+    const pubkey = savedNode(personId);
+    if (!pubkey) return null;
+    const amount = maxWithdrawal(balanceOf(personId, asset));
+    if (amount <= 0) return null;
+    const cap = feeCap(amount);
+    const id = randomUUID();
+    // Fiber makes up a keysend payment's hash, so the row holds a stand-in
+    // until it answers. It's pending, so its amount is held back meanwhile.
+    // If the server stops in the moment between sending and saving the hash,
+    // nobody can look the payment up: 15 minutes later watch() counts it as
+    // failed and the amount is back in the balance, even if it went out.
+    db.prepare(
+      `INSERT INTO withdrawals (id, person_id, asset, amount, fee_cap, invoice, payment_hash, payee, status, created_at, kind, payout_id)
+       VALUES (?, ?, ?, ?, ?, '', ?, ?, 'pending', ?, 'auto', ?)`,
+    ).run(id, personId, asset, amount, cap, `keysend:${id}`, pubkey, now(), payoutId);
+
+    try {
+      const udt = ASSETS[asset].udtScript;
+      const started = performance.now();
+      let payment = await wallet.sendPayment({
+        target_pubkey: pubkey,
+        amount: hex(amount),
+        keysend: true,
+        max_fee_amount: hex(cap),
+        ...(udt && { udt_type_script: udt }),
+      });
+      db.prepare(`UPDATE withdrawals SET payment_hash = ? WHERE id = ?`).run(payment.payment_hash, id);
+      while (payment.status === "Created" || payment.status === "Inflight") {
+        if (performance.now() - started > SETTLE_WAIT_MS) {
+          // Slow isn't failed: it stays pending until Fiber says how it ended.
+          watch(id);
+          return getWithdrawal(id);
+        }
+        await sleep(25);
+        payment = await wallet.getPayment(payment.payment_hash);
+      }
+      if (payment.status !== "Success") throw new Error(payment.failed_error || `Payment ${payment.status}`);
+      settle(id, payment, Math.max(1, Math.round(performance.now() - started)));
+      return getWithdrawal(id);
+    } catch (err) {
+      db.prepare(`UPDATE withdrawals SET status = 'failed', error = ? WHERE id = ?`).run(String(err.message), id);
+      console.warn(`Sending ${show(amount, asset)} on to node ${pubkey.slice(0, 10)}… failed: ${err.message}`);
+      return null;
+    }
+  });
+}
+
+// Every payout to a real person goes on to their node, if they saved one.
+// Payouts to the made-up sample testers are owed to nobody.
+onPaid((payout) => {
+  if (payout.tester_id.startsWith("sample-")) return;
+  forward(payout.tester_id, payout.asset, payout.id).catch(() => {});
+});
+
+// Why the last payout couldn't go on to their node, if it couldn't.
+export function forwardError(personId) {
+  if (!savedNode(personId)) return null;
+  const last = db
+    .prepare(`SELECT * FROM withdrawals WHERE person_id = ? AND kind = 'auto' ORDER BY created_at DESC, rowid DESC LIMIT 1`)
+    .get(personId);
+  if (last?.status !== "failed") return null;
+  const raw = String(last.error);
+  const why = /no path found|Failed to build route/i.test(raw)
+    ? `Fiber couldn't find a way to your node for ${show(last.amount, last.asset)}. It needs a public channel with room to receive that much.`
+    : /max outbound liquidity/i.test(raw)
+      ? "Two Cents' route out was short of funds."
+      : `Fiber said: ${raw.replace(/^send_payment:\s*/, "")}`;
+  return `The last payment to your node didn't go through. ${why} The money is still in your balance, and goes with your next payout.`;
+}
+
+// The payment that sent a payout on to the tester's node, for its receipt.
+export const forwardFor = (payoutId) =>
+  publicWithdrawal(
+    db.prepare(`SELECT * FROM withdrawals WHERE payout_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(payoutId),
+  );

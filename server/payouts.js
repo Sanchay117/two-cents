@@ -126,6 +126,12 @@ function markFailed(id, error) {
   db.prepare(`DELETE FROM reports WHERE id = ?`).run(reportId);
 }
 
+// Told about each payout once it settles (withdrawals.js sends it on to a
+// tester's saved node). A listener runs while the payout still holds the
+// payment queue, so it may add to the queue but must not wait on it.
+const paidListeners = [];
+export const onPaid = (listener) => paidListeners.push(listener);
+
 function settle(id, payment, settleMs) {
   db.prepare(`UPDATE payouts SET status = 'paid', fee = ?, settle_ms = ?, settled_at = ? WHERE id = ?`).run(
     Number(big(payment.fee)),
@@ -133,8 +139,15 @@ function settle(id, payment, settleMs) {
     now(),
     id,
   );
-  const { report_id: reportId } = getPayout(id);
-  if (reportId) db.prepare(`UPDATE reports SET status = 'paid' WHERE id = ?`).run(reportId);
+  const payout = getPayout(id);
+  if (payout.report_id) db.prepare(`UPDATE reports SET status = 'paid' WHERE id = ?`).run(payout.report_id);
+  for (const listener of paidListeners) {
+    try {
+      listener(payout);
+    } catch (err) {
+      console.warn(`After payout ${id}: ${err.message}`);
+    }
+  }
 }
 
 // Checks a pending payment every 5 s until Fiber reports Success or Failed.

@@ -118,6 +118,16 @@ if (!db.prepare(`PRAGMA table_info(payouts)`).all().some((c) => c.name === "bala
   db.exec(`ALTER TABLE payouts ADD COLUMN balance_after INTEGER`);
 }
 
+// A tester's own Fiber node, if they saved one: each payout goes on to it.
+if (!db.prepare(`PRAGMA table_info(people)`).all().some((c) => c.name === "node_pubkey")) {
+  db.exec(`ALTER TABLE people ADD COLUMN node_pubkey TEXT`);
+}
+// Withdrawals Two Cents sent by itself to a saved node are 'auto' (the rest,
+// from a pasted invoice, are 'invoice'), with the payout that set each one off.
+const withdrawalColumns = db.prepare(`PRAGMA table_info(withdrawals)`).all().map((c) => c.name);
+if (!withdrawalColumns.includes("kind")) db.exec(`ALTER TABLE withdrawals ADD COLUMN kind TEXT NOT NULL DEFAULT 'invoice'`);
+if (!withdrawalColumns.includes("payout_id")) db.exec(`ALTER TABLE withdrawals ADD COLUMN payout_id TEXT`);
+
 // At most one pending or paid payout per report, enforced by the database too.
 try {
   db.exec(

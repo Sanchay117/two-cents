@@ -56,15 +56,27 @@ function fakeFiber() {
     return { invoice_address: address, invoice: parsed };
   }
 
-  function sendPayment(from, { invoice, dry_run: dryRun, max_fee_amount: maxFee }) {
-    const inv = invoices.get(invoice);
-    if (!inv) throw new Error("Invalid invoice");
-    const fee = inv.node === "tester" ? Math.ceil(inv.amount / 1000) : 0;
+  // An invoice says who gets paid and how much. A keysend payment says it
+  // itself, with the receiving node's pubkey and an amount, and Fiber makes up
+  // its payment hash. Only the nodes in `pubkeys` can be reached.
+  function sendPayment(from, { invoice, keysend = false, target_pubkey: target, amount: keysendAmount, dry_run: dryRun, max_fee_amount: maxFee }) {
+    let to, amount, hash;
+    if (keysend) {
+      to = Object.keys(pubkeys).find((node) => pubkeys[node] === target);
+      if (!to || to === from) throw new Error("Failed to build route: no path found");
+      amount = Number(BigInt(keysendAmount));
+      hash = `0x${randomBytes(32).toString("hex")}`;
+    } else {
+      const inv = invoices.get(invoice);
+      if (!inv) throw new Error("Invalid invoice");
+      ({ node: to, amount } = inv);
+      hash = inv.parsed.data.payment_hash;
+    }
+    const fee = to === "tester" ? Math.ceil(amount / 1000) : 0;
     if (maxFee !== undefined && fee > Number(BigInt(maxFee))) throw new Error("Failed to build route: fee over max_fee_amount");
-    if (channel[from] < inv.amount + fee) {
+    if (channel[from] < amount + fee) {
       throw new Error(`Failed to build route: max outbound liquidity ${channel[from]} is insufficient`);
     }
-    const hash = inv.parsed.data.payment_hash;
     if (dryRun) return { payment_hash: hash, status: "Created", fee: hex(fee) };
 
     const payment = { payment_hash: hash, status: "Inflight", fee: hex(fee) };
@@ -72,13 +84,13 @@ function fakeFiber() {
     const settle = () => {
       // Whichever node pays, the other side of the channel between them gains it.
       const move = () => {
-        channel[from] -= inv.amount + fee;
-        channel[from === "payer" ? "wallet" : "payer"] += inv.amount + fee;
+        channel[from] -= amount + fee;
+        channel[from === "payer" ? "wallet" : "payer"] += amount + fee;
       };
       if (plan.lag) setTimeout(move, plan.lag);
       else move();
       payment.status = "Success";
-      sent.push({ from, to: inv.node, amount: inv.amount, fee });
+      sent.push({ from, to, amount, fee, keysend });
     };
     const plan = plans.shift() || {};
     const finish = plan.fail ? () => Object.assign(payment, { status: "Failed", failed_error: plan.fail }) : settle;
@@ -549,6 +561,107 @@ test("withdrawing: refusals in plain words, then a payment whose fee comes off t
   assert.equal(sent.body.withdrawal.status, "paid");
   assert.equal(await balance(tester), 2 * CKB - CKB - CKB / 1000);
   assert.equal((await check(invoice)).status, 409); // an invoice is paid once
+});
+
+// ---------- straight to your own node ----------
+
+const forwards = (fiber) => fiber.sent.filter((p) => p.keysend);
+// What goes to a tester's node out of `held`, once the 0.5% fee cap is held back.
+const sentOn = (held) => Math.floor((held * 1000) / 1005);
+
+test("saving your node sends what you hold to it, and each payout after that", async () => {
+  const app = await shared();
+  const { fiber } = app;
+  const tester = app.visitor();
+  const before = forwards(fiber).length;
+  // 2 CKB from a sample test, held in the wallet node.
+  assert.equal((await sendReport(tester, "sample-explorer")).status, 200);
+  assert.equal(await balance(tester), 2 * CKB);
+
+  const saved = await tester.post("/api/node", { pubkey: fiber.pubkeys.tester });
+  assert.equal(saved.status, 200, saved.body?.error);
+  assert.equal(saved.body.node.pubkey, fiber.pubkeys.tester);
+  await waitFor(() => forwards(fiber).length === before + 1, 5_000);
+
+  // A founder approves a 5 CKB report: it goes on too, with what the first fee cap didn't need.
+  const founder = app.visitor();
+  const report = await sendReport(tester, await postTest(founder));
+  assert.equal((await founder.post(`/api/reports/${report.body.id}/approve`)).status, 200);
+  await waitFor(() => forwards(fiber).length === before + 2, 5_000);
+
+  const first = sentOn(2 * CKB);
+  const left = 2 * CKB - first - Math.ceil(first / 1000);
+  const second = sentOn(left + 5 * CKB);
+  assert.deepEqual(
+    forwards(fiber).slice(before).map(({ from, to, amount }) => ({ from, to, amount })),
+    [
+      { from: "wallet", to: "tester", amount: first },
+      { from: "wallet", to: "tester", amount: second },
+    ],
+  );
+  await waitFor(async () => (await tester.get("/api/wallet")).body.withdrawals.every((x) => x.status === "paid"), 5_000);
+  const w = (await tester.get("/api/wallet")).body;
+  assert.equal(w.node.pubkey, fiber.pubkeys.tester);
+  assert.equal(w.forwardError, null);
+  assert.deepEqual(w.withdrawals.map((x) => x.kind), ["auto", "auto"]);
+  assert.equal(w.balances.CKB, left + 5 * CKB - second - Math.ceil(second / 1000));
+
+  // The approved payout's receipt says where the money went next.
+  const paid = w.payouts.find((p) => p.amount === 5 * CKB);
+  const receipt = (await tester.get(`/api/payouts/${paid.id}`)).body.payout;
+  assert.equal(receipt.forward.status, "paid");
+  assert.equal(receipt.forward.payee, fiber.pubkeys.tester);
+  assert.equal(receipt.forward.amount, second);
+});
+
+test("saving a node: refusals in plain words, and it can be forgotten", async () => {
+  const app = await shared();
+  const { fiber } = app;
+  const tester = app.visitor();
+  const save = (pubkey) => tester.post("/api/node", { pubkey });
+  const refusals = [
+    ["", 400, /Paste your node's ID/],
+    ["hello", 400, /isn't a Fiber node ID/],
+    [fiber.pubkeys.wallet, 400, /Two Cents' own nodes/],
+    [`02${"f".repeat(64)}`, 422, /couldn't find a way to that node/],
+  ];
+  for (const [pubkey, status, message] of refusals) {
+    const r = await save(pubkey);
+    assert.equal(r.status, status, `${pubkey}: ${r.body?.error}`);
+    assert.match(r.body.error, message);
+  }
+  assert.equal((await tester.get("/api/wallet")).body.node, null);
+
+  // Some tools print it with 0x in front; it's the same node.
+  const saved = await save(`0x${fiber.pubkeys.tester}`);
+  assert.equal(saved.status, 200, saved.body?.error);
+  assert.equal(saved.body.node.pubkey, fiber.pubkeys.tester);
+  assert.equal((await tester.post("/api/node/forget")).status, 200);
+  assert.equal((await tester.get("/api/wallet")).body.node, null);
+});
+
+test("a payout that can't reach your node stays in your balance, and forgetting the node stops sending", async () => {
+  const app = await shared();
+  const { fiber } = app;
+  const tester = app.visitor();
+  assert.equal((await tester.post("/api/node", { pubkey: fiber.pubkeys.tester })).status, 200);
+
+  fiber.nextPayment({}); // the 2 CKB payout settles
+  fiber.nextPayment({ fail: "Failed to build route: no path found" }); // sending it on doesn't
+  assert.equal((await sendReport(tester, "sample-docs")).status, 200);
+  await waitFor(async () => !!(await tester.get("/api/wallet")).body.forwardError, 5_000);
+  const w = (await tester.get("/api/wallet")).body;
+  assert.match(w.forwardError, /didn't go through\. Fiber couldn't find a way to your node/);
+  assert.equal(w.balances.CKB, 2 * CKB);
+
+  const before = forwards(fiber).length;
+  assert.equal((await tester.post("/api/node/forget")).status, 200);
+  const founder = app.visitor();
+  const report = await sendReport(tester, await postTest(founder));
+  assert.equal((await founder.post(`/api/reports/${report.body.id}/approve`)).status, 200);
+  await sleep(300);
+  assert.equal(forwards(fiber).length, before);
+  assert.equal(await balance(tester), 7 * CKB);
 });
 
 // ---------- recycling ----------
