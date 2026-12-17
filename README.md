@@ -6,8 +6,6 @@ Live on CKB testnet: <https://two-cents.duckdns.org>
 
 Demo video, one uncut take of the live site (3:47): <https://youtu.be/_uHGvHOJaQg>
 
-> Draft. The wording here and on the site is a first pass for Sanchay to edit.
-
 ## What it does
 
 1. A founder posts an app: a link, a one-line pitch, three small tasks, what each tester earns, and how many testers.
