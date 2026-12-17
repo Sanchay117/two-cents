@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..900;1,6..96,400..900&family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400..700&display=swap">
   <link rel="stylesheet" href="/css/app.css">
   <script type="module" src="/js/new.js"></script>
+  <link rel="modulepreload" href="/js/lib.js">
 </head>
 <body>
 <!-- header -->
@@ -33,13 +34,13 @@
             <input name="appUrl" type="url" maxlength="300" required placeholder="https://" autocomplete="off">
           </label>
           <label>One-line pitch <span class="hint">What it does, and who it's for.</span>
-            <input name="pitch" maxlength="200" required placeholder="Track what your café spends, from your phone." autocomplete="off">
+            <textarea name="pitch" rows="1" maxlength="200" required placeholder="Track what your café spends, from your phone." autocomplete="off" enterkeyhint="next" data-grow></textarea>
           </label>
           <fieldset class="form">
             <legend>Three tasks <span class="hint">Small and concrete. "Add an expense", not "Explore the app".</span></legend>
-            <label class="task">Task 1 <input name="task" maxlength="160" required autocomplete="off"></label>
-            <label class="task">Task 2 <input name="task" maxlength="160" required autocomplete="off"></label>
-            <label class="task">Task 3 <input name="task" maxlength="160" required autocomplete="off"></label>
+            <label class="task">Task 1 <textarea name="task" rows="1" maxlength="160" required autocomplete="off" enterkeyhint="next" data-grow></textarea></label>
+            <label class="task">Task 2 <textarea name="task" rows="1" maxlength="160" required autocomplete="off" enterkeyhint="next" data-grow></textarea></label>
+            <label class="task">Task 3 <textarea name="task" rows="1" maxlength="160" required autocomplete="off" enterkeyhint="next" data-grow></textarea></label>
           </fieldset>
           <div class="row-2">
             <label><span>Pay per tester (<span id="reward-unit">CKB</span>)</span> <span class="hint" id="reward-range">1 to 50</span>

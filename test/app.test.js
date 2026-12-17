@@ -345,6 +345,7 @@ test("the overview takes the median, fastest and slowest of successful payout ti
   assert.equal(result.timedPayouts, 3);
   assert.equal(result.payouts, 3);
   assert.equal(result.realPayouts, 1);
+  assert.equal(result.demoPayouts, 2);
   assert.equal(result.recent.find((p) => p.id === "slow").settleMs, 2122);
   // The failed payout's 1 ms and the pending one don't count.
   assert.equal(result.fastestMs, 51);
@@ -353,6 +354,7 @@ test("the overview takes the median, fastest and slowest of successful payout ti
   add.run("fourth", CKB, "paid", 22, 0, 7);
   const even = await overview();
   assert.equal(even.timedPayouts, 4);
+  assert.equal(even.demoPayouts, 3);
   assert.equal(even.medianMs, 57.5);
   assert.equal(even.fastestMs, 22);
   assert.equal(even.slowestMs, 2122);
@@ -381,6 +383,8 @@ test("with TIMES_SINCE set, payout times count only payouts from then on", async
   assert.equal(o.medianMs, 90);
   assert.equal(o.fastestMs, 35);
   assert.equal(o.slowestMs, 2122);
+  // Demo payouts are counted over the same stretch, so the home page's numbers add up.
+  assert.equal(o.demoPayouts, 3);
   // The other numbers still count every payout.
   assert.equal(o.payouts, 5);
 });

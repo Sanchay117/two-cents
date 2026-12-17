@@ -186,6 +186,21 @@ section { padding: 84px 0; }
 .slip-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .slip-actions .btn { flex: 1 1 auto; }
 .slip-actions .paid-line { font-size: 0.92rem; }
+.slip-actions > p { flex-basis: 100%; }
+.slip-actions > p.small { margin: 2px 0 0; }
+/* A paid report's done line sits where its button was, about the same size,
+   so a second tap lands on "Paid" with nothing to press. */
+.slip-actions .paid-line.ok {
+  padding: 13px 16px; text-align: center;
+  border: 1.5px solid currentColor; border-radius: 3px; background: rgba(47, 111, 63, 0.06);
+}
+/* A quieter second action that reads as a link. */
+.link-btn {
+  font: inherit; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px;
+}
+.link-btn:hover { color: var(--ink-strong); }
+.link-btn[disabled] { color: var(--muted); text-decoration: none; cursor: progress; }
 .slip-receipt:not(:empty) { margin-top: 20px; }
 .pay-status { font-size: 0.86rem; color: var(--muted); min-height: 1.3em; margin: 10px 0 0; }
 .flags { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -260,6 +275,8 @@ section { padding: 84px 0; }
 .stat { padding: 22px 20px; }
 .stat + .stat { border-left: 1px solid var(--ink-line); }
 .stat b { display: block; font: 500 clamp(2rem, 3.6vw, 2.8rem)/1 var(--display); color: var(--ink-strong); letter-spacing: -0.02em; }
+/* Until the live numbers load: a quiet bar, not a "0" that reads like a count. */
+.stat b:empty::before { content: ""; display: inline-block; width: 1.4em; height: 0.7em; border-radius: 2px; background: var(--ink-faint); }
 .stat span { display: block; margin-top: 8px; font-size: 0.85rem; color: var(--muted); }
 
 /* Let the page's paper grain show through the engraving. */
@@ -310,6 +327,8 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 legend { display: grid; gap: 4px; padding: 0; margin-bottom: 12px; font-weight: 600; font-size: 0.95rem; }
 legend .hint { font-weight: 400; color: var(--muted); font-size: 0.85rem; }
 .task { font-weight: 500; }
+/* One line to start, growing as the text wraps (see new.js). */
+textarea[data-grow] { min-height: 0; resize: none; overflow: hidden; }
 .grid-tests .empty { grid-column: 1 / -1; }
 .paid-line { margin: 0; }
 .notice { margin: 0; }
@@ -395,6 +414,7 @@ details pre { white-space: pre-wrap; word-break: break-all; font: 500 0.75rem/1.
    opacity: that makes them a stacking context and their hatched shadow
    (z-index -1) is drawn on top of them. Animate a plain wrapper instead. */
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes settle { from { transform: translateY(14px); } to { transform: none; } }
 @keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes arrive { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: none; } }
 @keyframes fresh {
@@ -406,8 +426,10 @@ details pre { white-space: pre-wrap; word-break: break-all; font: 500 0.75rem/1.
 @keyframes pulse { from { box-shadow: 0 0 0 0 rgba(47, 138, 75, 0.45); } to { box-shadow: 0 0 0 10px rgba(47, 138, 75, 0); } }
 @keyframes busy { to { background-position: 16px 0; } }
 
-/* The hero and the title of every inner page come in on load. */
-.hero .wrap > div:first-child > *, #sample, .page-head .wrap > * { animation: rise 0.8s var(--ease-out) both; }
+/* The hero and the title of every inner page settle into place on load. Only
+   their position moves, so they can be read from the first frame: a fade
+   left slow connections looking at a blank page for seconds. */
+.hero .wrap > div:first-child > *, #sample, .page-head .wrap > * { animation: settle 0.8s var(--ease-out) both; }
 .hero .wrap > div:first-child > :nth-child(2), .page-head .wrap > :nth-child(2) { animation-delay: 0.08s; }
 .hero .wrap > div:first-child > :nth-child(3), .page-head .wrap > :nth-child(3) { animation-delay: 0.16s; }
 .hero .wrap > div:first-child > :nth-child(4), .page-head .wrap > :nth-child(4) { animation-delay: 0.24s; }

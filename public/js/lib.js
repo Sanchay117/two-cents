@@ -360,3 +360,33 @@ export function keepSamplePayout(reportId, payout, storage) {
 
 export const withSamplePayouts = (reports, paid) =>
   reports.map((r) => (paid[r.id] ? { ...r, status: "paid", payout: paid[r.id] } : r));
+
+// ---------- the home page's sample report ----------
+//
+// Before paying: one big button. After: a done line takes its place, so a
+// second tap where the button was can't pay again by accident. Paying again
+// is a small link at the bottom (two testers and a judge tapped twice).
+export function sampleActionsHTML({ tester, amount, asset, paid }) {
+  const founderPage = `<p class="small"><a href="/t/sample">See the founder's page for this test</a>, with three more reports and the flags that catch rushed ones.</p>`;
+  if (!paid) {
+    return `
+      <button class="btn copper" id="pay" type="button" data-pay>Approve and pay ${money(amount, asset)}</button>
+      <p class="pay-status" id="pay-status">You're the founder here: approving pays the sample tester, ${esc(tester)}, with a real Fiber payment on CKB testnet. No sign-up.</p>
+      ${founderPage}`;
+  }
+  const { payout, before, after } = paid;
+  const sent = money(payout.amount, payout.asset);
+  const done =
+    payout.status === "paid"
+      ? `<p class="paid-line ok">Paid ${sent} to ${esc(tester)} in ${millis(payout.settleMs)}.</p>`
+      : `<p class="paid-line">Sent ${sent} to ${esc(tester)}. Fiber is still settling it.</p>`;
+  const moved =
+    before && after
+      ? `Two Cents' side of the channel went from ${money(before.payerBalance, before.asset)} to ${money(after.payerBalance, after.asset)}.`
+      : "";
+  return `
+    ${done}
+    <p class="pay-status" id="pay-status">${moved}</p>
+    ${founderPage}
+    <p class="small"><button class="link-btn" type="button" data-pay>Pay ${money(amount, asset)} again</button></p>`;
+}

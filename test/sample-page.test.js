@@ -33,4 +33,34 @@ test("the sample founder page shows this browser's payouts as paid after a reloa
   const page = readFileSync(new URL("../public/js/test.js", import.meta.url), "utf8");
   assert.match(page, /keepSamplePayout\(/);
   assert.match(page, /withSamplePayouts\(/);
+  // Paying the same report from the home page counts too.
+  const home = readFileSync(new URL("../public/js/home.js", import.meta.url), "utf8");
+  assert.match(home, /keepSamplePayout\(report\.id,/);
+});
+
+test("after paying the home page sample, a second tap where the button was can't pay again", async () => {
+  const { sampleActionsHTML } = await import("../public/js/lib.js");
+  const sample = { tester: "Stranger A7Q2", amount: 2e8, asset: "CKB" };
+  const before = sampleActionsHTML(sample);
+  assert.match(before, /^\s*<button class="btn copper"[^>]*data-pay[^>]*>Approve and pay 2 CKB<\/button>/);
+
+  const payout = { id: "p1", amount: 2e8, asset: "CKB", status: "paid", settleMs: 90 };
+  const balance = (units) => ({ payerBalance: units, asset: "CKB" });
+  const after = sampleActionsHTML({ ...sample, paid: { payout, before: balance(28348e7), after: balance(28328e7) } });
+  // A done line takes the button's place; paying again is a small link further down.
+  assert.match(after, /^\s*<p class="paid-line ok">Paid 2 CKB to Stranger A7Q2 in 90 ms\.<\/p>/);
+  assert.doesNotMatch(after, /class="btn/);
+  assert.match(after, /2,834\.8 CKB to 2,832\.8 CKB/);
+  assert.match(after, /<button class="link-btn" type="button" data-pay>Pay 2 CKB again<\/button>/);
+  assert.ok(after.indexOf("data-pay") > after.indexOf("/t/sample"), "the pay-again link comes last");
+
+  // A payment Fiber is still settling isn't called paid yet.
+  const slow = sampleActionsHTML({ ...sample, paid: { payout: { ...payout, status: "pending", settleMs: null } } });
+  assert.match(slow, /<p class="paid-line">Sent 2 CKB to Stranger A7Q2\. Fiber is still settling it\.<\/p>/);
+});
+
+test("the task fields on /new wrap, so a long task can be read on a phone", () => {
+  const page = readFileSync(new URL("../public/new.html", import.meta.url), "utf8");
+  assert.equal((page.match(/<textarea name="task"/g) || []).length, 3);
+  assert.doesNotMatch(page, /<input name="task"/);
 });

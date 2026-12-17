@@ -7,14 +7,16 @@ const form = $("#form");
 const PLATFORM_FEE = 0.428; // Prolific's listed fee for companies, linked on the page
 let asset = "CKB"; // what Two Cents pays testers in; the server says which
 const fmt = (n) => num(Math.round(n * 1e8), asset);
+const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 
 function values() {
   const f = new FormData(form);
   return {
     appName: f.get("appName"),
     appUrl: f.get("appUrl"),
-    pitch: f.get("pitch"),
-    tasks: f.getAll("task"),
+    // The pitch and each task are one line, even if what was pasted had line breaks.
+    pitch: oneLine(f.get("pitch")),
+    tasks: f.getAll("task").map(oneLine),
     reward: Number(f.get("reward")),
     slots: Number(f.get("slots")),
   };
@@ -48,6 +50,26 @@ me()
 
 form.addEventListener("input", renderCost);
 renderCost();
+
+// The pitch and task fields start one line tall and grow as the text wraps,
+// so a long task can still be read on a phone. Enter moves on to the next
+// field, as it would from a one-line field, instead of starting a new line.
+const growing = [...form.querySelectorAll("textarea[data-grow]")];
+const fit = (box) => {
+  box.style.height = "auto";
+  box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
+};
+for (const box of growing) {
+  box.addEventListener("input", () => fit(box));
+  box.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    const fields = [...form.elements];
+    fields[fields.indexOf(box) + 1]?.focus();
+  });
+  fit(box);
+}
+addEventListener("resize", () => growing.forEach(fit));
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();

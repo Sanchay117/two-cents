@@ -1,6 +1,23 @@
 // Home page: the sample report with a real "approve and pay" button,
 // live numbers, and the latest payouts.
-import { $, ago, api, countTo, esc, explorerTx, initChrome, millis, money, noteHTML, reportHTML, short, waveBand } from "/js/lib.js";
+import {
+  $,
+  $$,
+  ago,
+  api,
+  countTo,
+  esc,
+  explorerTx,
+  initChrome,
+  keepSamplePayout,
+  millis,
+  money,
+  noteHTML,
+  reportHTML,
+  sampleActionsHTML,
+  short,
+  waveBand,
+} from "/js/lib.js";
 
 initChrome();
 $("[data-hero-band]").innerHTML = waveBand({ lines: 18, amp: 58, height: 170, wavelength: 280 });
@@ -13,6 +30,7 @@ async function load() {
   } catch (err) {
     $("#proof").innerHTML = `<span class="dot off"></span> ${esc(err.message)}`;
     $("#sample-slip").innerHTML = `<div class="slip"><p class="error">${esc(err.message)}</p></div>`;
+    for (const stat of $$("[data-stat]")) stat.textContent = "-";
     return;
   }
   renderProof();
@@ -41,71 +59,81 @@ function renderProof() {
       : `<span class="dot"></span><span>Fiber nodes online${timing}</span>`;
 }
 
+const sampleActions = (paid) => {
+  const { report, demoAmount } = overview.sample;
+  return sampleActionsHTML({ tester: report.tester, amount: demoAmount, asset: overview.asset, paid });
+};
+
 function renderSample() {
-  const { test, report, demoAmount } = overview.sample;
-  const actions = `
-    <button class="btn copper" id="pay" type="button">Approve and pay ${money(demoAmount, overview.asset)}</button>
-    <p class="pay-status" id="pay-status">You're the founder here: approving pays the sample tester, ${esc(report.tester)}, with a real Fiber payment on CKB testnet. No sign-up.</p>
-    <p class="small"><a href="/t/sample">See the founder's page for this test</a>, with three more reports and the flags that catch rushed ones.</p>`;
+  const { test, report } = overview.sample;
   // The sample has no real submission time, so none is shown.
-  $("#sample-slip").innerHTML = reportHTML({ ...report, submittedAt: null }, test, { tag: "Sample report", actions });
-  $("#pay").addEventListener("click", pay);
+  $("#sample-slip").innerHTML = reportHTML({ ...report, submittedAt: null }, test, { tag: "Sample report", actions: sampleActions() });
 }
 
-async function pay() {
-  const button = $("#pay");
-  const status = $("#pay-status");
-  const label = button.textContent;
-  button.disabled = true;
-  button.textContent = "Paying over Fiber…";
-  status.textContent = "";
+// The big button before the first payment, or the small "again" link after it.
+$("#sample-slip").addEventListener("click", (event) => {
+  const trigger = event.target.closest("[data-pay]");
+  if (trigger && !trigger.disabled) pay(trigger);
+});
+
+async function pay(trigger) {
+  const label = trigger.textContent;
+  trigger.disabled = true;
+  trigger.textContent = "Paying over Fiber…";
+  $("#pay-status").textContent = "";
+  let paid;
   try {
-    const { payout, before, after } = await api("demo/pay", {});
-    const slot = $("#sample-slip .slip-receipt");
-    slot.innerHTML = noteHTML(payout);
-    status.innerHTML = before && after
-      ? `Paid. Two Cents' side of the channel went from ${money(before.payerBalance, before.asset)} to ${money(after.payerBalance, after.asset)}.`
-      : "Paid.";
-    button.textContent = `Pay another ${money(payout.amount, payout.asset)}`;
-    slot.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    paid = await api("demo/pay", {});
+  } catch (err) {
+    $("#pay-status").innerHTML = `<span class="error">${esc(err.message)}</span>`;
+    trigger.textContent = label;
+    trigger.disabled = false;
+    return;
+  }
+  $("#sample-slip .slip-actions").innerHTML = sampleActions(paid);
+  const slot = $("#sample-slip .slip-receipt");
+  slot.innerHTML = noteHTML(paid.payout);
+  slot.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  // The founder's page for this test (/t/sample) shows it as paid in this browser too.
+  const { report } = overview.sample;
+  const { id, amount, settleMs, paymentHash } = paid.payout;
+  keepSamplePayout(report.id, { id, amount, settleMs, paymentHash });
+  try {
     overview = await api("overview");
     renderProof();
     renderNumbers();
-  } catch (err) {
-    status.innerHTML = `<span class="error">${esc(err.message)}</span>`;
-    button.textContent = label;
-  } finally {
-    button.disabled = false;
+  } catch {
+    // The payment went through; the numbers catch up on the next visit.
   }
 }
 
-// The numbers count up the first time they're on screen.
-let countWhenSeen = null;
 // Payouts already listed, so a new one can slide in.
 const listed = new Set();
 
 function renderNumbers() {
   const o = overview;
   const stat = (key) => $(`[data-stat="${key}"]`);
+  // The first numbers are shown as they are; later ones (after a payout here)
+  // count up from them.
+  const show = (key, n, options) => {
+    const el = stat(key);
+    el.dataset.value ??= n;
+    countTo(el, n, options);
+  };
   // The label under a number follows it: "1 app posted", "2 apps posted".
   const label = (key, n, one, many) => (stat(key).nextElementSibling.textContent = n === 1 ? one : many);
-  const count = () => {
-    countTo(stat("realTests"), o.realTests);
-    label("realTests", o.realTests, "app posted for testing", "apps posted for testing");
-    countTo(stat("testersPaid"), o.testersPaid);
-    label("testersPaid", o.testersPaid, "tester paid for a real report", "testers paid for real reports");
-    if (o.medianMs != null) countTo(stat("median"), o.medianMs, { suffix: " ms" });
-    else stat("median").textContent = "none yet";
-    countTo(stat("demo"), o.payouts - o.realPayouts);
-    label("demo", o.payouts - o.realPayouts, "demo payout made by visitors", "demo payouts made by visitors");
-  };
-  const stats = $(".stats");
-  if (stats.classList.contains("waiting")) {
-    if (!countWhenSeen) stats.addEventListener("revealed", () => countWhenSeen(), { once: true });
-    countWhenSeen = count;
-  } else {
-    count();
-  }
+  show("realTests", o.realTests);
+  label("realTests", o.realTests, "app posted for testing", "apps posted for testing");
+  show("testersPaid", o.testersPaid);
+  label("testersPaid", o.testersPaid, "tester paid for a real report", "testers paid for real reports");
+  if (o.medianMs != null) show("median", o.medianMs, { suffix: " ms" });
+  else stat("median").textContent = "none yet";
+  // Counted over the same stretch as the median, so the two lines agree.
+  const since = o.timesSince
+    ? ` since ${new Date(o.timesSince).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`
+    : "";
+  show("demo", o.demoPayouts);
+  label("demo", o.demoPayouts, `demo payout${since}`, `demo payouts${since}`);
 
   const c = o.channel;
   $("#channel-line").innerHTML = c

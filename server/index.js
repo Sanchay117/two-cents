@@ -332,6 +332,10 @@ route("GET", /^\/api\/overview$/, async () => {
   const timed = `FROM payouts WHERE status = 'paid' AND settle_ms IS NOT NULL AND created_at >= ?`;
   const since = TIMES_SINCE ?? 0;
   const times = db.prepare(`SELECT COUNT(*) AS n, MIN(settle_ms) AS fastest, MAX(settle_ms) AS slowest ${timed}`).get(since);
+  // Demo payouts over the same stretch, so the home page's numbers add up.
+  const demoPayouts = db
+    .prepare(`SELECT COUNT(*) AS n FROM payouts WHERE status = 'paid' AND is_demo = 1 AND created_at >= ?`)
+    .get(since).n;
   // Average the middle pair for even counts, or just the middle time for odd counts.
   const middleCount = times.n % 2 === 0 ? 2 : 1;
   const medianMs = times.n
@@ -364,6 +368,7 @@ route("GET", /^\/api\/overview$/, async () => {
     realReports,
     payouts: paid.n,
     realPayouts: paid.real || 0,
+    demoPayouts,
     testersPaid: paid.testers || 0,
     totalPaid: paid.total || 0,
     medianMs,
