@@ -22,12 +22,13 @@ Real, on CKB testnet:
 - Every payout is a Fiber payment. The wallet node makes an invoice, the payer node pays it, and the server waits for Fiber to report success. On a laptop running both nodes (Dec 7 and 8), payouts settled in 15 to 31 ms with a fee of 0. Since Dec 9 the live site has run on a small Google Cloud VM, where its 24 payouts up to Dec 16 took 35 ms to 2,122 ms, 18 of them under 200 ms. The home page's median, fastest and slowest count only the server's payouts, through the `TIMES_SINCE` setting.
 - Payouts in a token work too. On the same laptop, started with `PAYOUT_ASSET=cWBTC`, the app paid testers in cWBTC (a test token from Fiber's own guide) over a channel funded with it, in 16 to 18 ms.
 - Withdrawals to your own Fiber node. Testers' earnings sit in the wallet node until they paste an invoice from their own testnet node on `/wallet`. The payment crosses the public network through CkbaNode-1, a public node from [Fiber's guide](https://github.com/nervosnetwork/fiber/blob/develop/docs/public-nodes.md). On Dec 7 a test visitor withdrew 1.5 CKB to an invoice made on CkbaNode-2, a node we don't run: it arrived in 1,065 ms with 0.0015 CKB in fees.
+- Payouts straight to your own Fiber node. A tester saves their node's ID (its public key) on `/wallet` once. Two Cents checks it can find a route there, then sends each payout on by itself as a keysend payment, so there's no invoice to make. On Dec 17 a test visitor saved the ID of CkbaNode-2 and took a sample test: the 2 CKB payout settled in 71 ms, then 1.99004975 CKB went on to CkbaNode-2 in 1,368 ms for 0.00199005 CKB in fees ([its receipt](https://two-cents.duckdns.org/p/c745bae3-4c51-4a8a-850f-f938c11afc5b)).
 
 Not yet:
 
 - Real money. Payouts are testnet CKB, which has no cash value.
 - Founders paying in. On testnet every payout comes from Two Cents' own channel.
-- Withdrawing without running a node. Until you withdraw, Two Cents holds your earnings.
+- Getting paid out without running a node. Until you save your node or withdraw, Two Cents holds your earnings.
 - Dollar payouts. Paying in RUSD, a dollar stablecoin, uses the same code as cWBTC, but testnet RUSD can't be had right now: the Stable++ faucet's claims fail, and minting RUSD on testnet needs about 110,000 CKB of collateral. See [Paying in a token](#paying-in-a-token).
 - Fiber's Hosted LSP, which would let testers keep their own keys on their phone.
 - Accounts. A visitor is a random name in a cookie, so abuse limits are light. Reports that took under a minute, repeat themselves or copy another report are flagged for the founder, and declining one frees its spot. A tester gets at most 50 CKB (or 5 RUSD) per test, and a test takes at most 10 testers. One address can post 10 tests an hour and get 30 demo payouts an hour, and sample tests pay for at most 100 reports a day across everyone.
@@ -86,7 +87,7 @@ Open <http://127.0.0.1:4317>. `npm run fiber:status` shows each node's balance, 
 npm test
 ```
 
-Runs the server against a fake pair of Fiber nodes and checks the rules that move money: a report is paid once, a slow payment stays pending, withdrawals refuse bad invoices and take only the fees charged, and recycling leaves what real people earned. It also checks the limits above and the protections in [Visitors and other sites](#visitors-and-other-sites). It needs no nodes or funding, and takes about 17 seconds.
+Runs the server against a fake pair of Fiber nodes and checks the rules that move money: a report is paid once, a slow payment stays pending, withdrawals refuse bad invoices and take only the fees charged, a saved node gets each payout by itself while a payment that can't reach it stays in the balance, and recycling leaves what real people earned. It also checks the limits above and the protections in [Visitors and other sites](#visitors-and-other-sites). It needs no nodes or funding, and takes about 18 seconds.
 
 `.fiber/` holds the nodes' private keys. It is in `.gitignore`; never commit it.
 
@@ -197,6 +198,15 @@ wallet node ==> payer node ==> CkbaNode-1 ==> ... ==> the tester's node
 
 The tester's node needs a channel with room to receive the amount. A channel opened to CkbaNode-1 or CkbaNode-2 gets about 150 CKB of room from the public node. Each withdrawal crosses servers on the public network, so expect a second or more, where payouts between our two nodes settle in milliseconds.
 
+### Or straight to a saved node
+
+1. The tester pastes their node's ID (the `pubkey` that `node_info` shows) on `/wallet`.
+2. Fiber plans a keysend payment there without sending anything (`send_payment` with `keysend` and `dry_run`). With no route, nothing is saved and the page says why.
+3. From then on, each time a payout to them settles, the wallet node sends everything they hold on to that node as a keysend payment, with fees capped at 0.5% as above. A keysend payment carries its own amount and is addressed to the node itself, so the tester makes no invoice.
+4. If it can't get there, the money stays in their balance, `/wallet` says why, and it goes with the next payout. Each payout's receipt shows the onward payment.
+
+### Demo money goes back
+
 Demo payouts go to made-up sample testers, so that money is owed to nobody. Every 5 minutes, if the wallet node holds 200 CKB more than it owes real people, it pays the extra back to the payer node over the same channel, so demos can't drain it. The first time this ran it sent 41 CKB back in 20 ms.
 
 ## Visitors and other sites
@@ -214,7 +224,7 @@ There are no accounts. On a visitor's first visit the server makes a random id a
 | `server/index.js` | Serves the pages and the JSON API |
 | `server/fiber.js` | A small Fiber JSON-RPC client |
 | `server/payouts.js` | The payout flow above |
-| `server/withdrawals.js` | Withdrawing to your own Fiber node |
+| `server/withdrawals.js` | Withdrawing to your own Fiber node, with an invoice or to a saved node |
 | `server/db.js` | SQLite tables |
 | `server/seed.js` | The labelled samples: the home page report, the sample founder page and the sample tests |
 | `public/` | Pages, CSS and browser JS. No framework, no build step. |
