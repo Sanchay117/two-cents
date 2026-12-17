@@ -101,7 +101,7 @@ On Google Cloud, make the server first, with gcloud signed in to your account:
 sh deploy/gcp.sh up <project-id>
 ```
 
-This makes an e2-micro VM in us-west1 (Ubuntu 24.04, 20 GB standard disk, both covered by Google's free tier), a fixed IP address (about $3.65 a month) and a firewall rule for SSH, HTTP and HTTPS. It then prints the three commands below with the address filled in.
+This makes an e2-micro VM in us-west1 (Ubuntu 24.04, 20 GB standard disk, both covered by Google's free tier), a fixed IP address (Google lists it at $3.65 a month before tax) and a firewall rule for SSH, HTTP and HTTPS. It then prints the three commands below with the address filled in.
 
 1. From your computer, copy the code to the server:
 
