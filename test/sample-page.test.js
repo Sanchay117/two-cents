@@ -64,3 +64,21 @@ test("the task fields on /new wrap, so a long task can be read on a phone", () =
   assert.equal((page.match(/<textarea name="task"/g) || []).length, 3);
   assert.doesNotMatch(page, /<input name="task"/);
 });
+
+test("a tester's answer boxes grow with the text, so a long answer can be read whole on a phone", async () => {
+  const { fitToText } = await import("../public/js/lib.js");
+  // The box is let go to its natural height first (so it can shrink), then set
+  // to its text's height plus its border.
+  const heights = [];
+  const box = { scrollHeight: 260, offsetHeight: 90, clientHeight: 88, style: { set height(v) { heights.push(v); } } };
+  fitToText(box);
+  assert.deepEqual(heights, ["auto", "262px"]);
+
+  // Each answer box on a test page is fitted when it's drawn (a saved draft can
+  // be long) and as the tester types, and never scrolls inside itself.
+  const page = readFileSync(new URL("../public/js/test.js", import.meta.url), "utf8");
+  assert.equal((page.match(/<textarea name="(answer|confusion)" data-fit/g) || []).length, 2);
+  assert.match(page, /fitToText\(/);
+  const css = readFileSync(new URL("../public/css/app.css", import.meta.url), "utf8");
+  assert.match(css, /textarea\[data-fit\] \{[^}]*overflow: hidden/);
+});

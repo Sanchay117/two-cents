@@ -329,6 +329,9 @@ legend .hint { font-weight: 400; color: var(--muted); font-size: 0.85rem; }
 .task { font-weight: 500; }
 /* One line to start, growing as the text wraps (see new.js). */
 textarea[data-grow] { min-height: 0; resize: none; overflow: hidden; }
+/* A tester's answers: the usual height to start, then growing with the text
+   (see test.js), so a long answer never scrolls inside its box. */
+textarea[data-fit] { resize: none; overflow: hidden; }
 .grid-tests .empty { grid-column: 1 / -1; }
 .paid-line { margin: 0; }
 .notice { margin: 0; }

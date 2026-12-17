@@ -1,5 +1,5 @@
 // Post a test: the form, and a running total of what it would cost.
-import { $, api, initChrome, me, num } from "/js/lib.js";
+import { $, api, fitToText, initChrome, me, num } from "/js/lib.js";
 
 initChrome();
 
@@ -55,21 +55,17 @@ renderCost();
 // so a long task can still be read on a phone. Enter moves on to the next
 // field, as it would from a one-line field, instead of starting a new line.
 const growing = [...form.querySelectorAll("textarea[data-grow]")];
-const fit = (box) => {
-  box.style.height = "auto";
-  box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
-};
 for (const box of growing) {
-  box.addEventListener("input", () => fit(box));
+  box.addEventListener("input", () => fitToText(box));
   box.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing) return;
     event.preventDefault();
     const fields = [...form.elements];
     fields[fields.indexOf(box) + 1]?.focus();
   });
-  fit(box);
+  fitToText(box);
 }
-addEventListener("resize", () => growing.forEach(fit));
+addEventListener("resize", () => growing.forEach(fitToText));
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();

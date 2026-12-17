@@ -11,6 +11,7 @@ import {
   deviceLabel,
   esc,
   fillMe,
+  fitToText,
   initChrome,
   keepSamplePayout,
   millis,
@@ -331,6 +332,10 @@ async function start() {
   }
 }
 
+// The answer boxes grow with their text (see renderForm); a turned phone wraps
+// the text differently, so they're fitted again.
+addEventListener("resize", () => $$("textarea[data-fit]").forEach(fitToText));
+
 let timerHandle;
 function renderForm() {
   const t = state.test;
@@ -346,12 +351,12 @@ function renderForm() {
         .map(
           (task, i) => `
         <label>Task ${i + 1}: ${esc(task)} <span class="hint">Did it work? What did you try?</span>
-          <textarea name="answer" maxlength="1000" required>${esc(draft.answers?.[i] || "")}</textarea>
+          <textarea name="answer" data-fit maxlength="1000" required>${esc(draft.answers?.[i] || "")}</textarea>
         </label>`,
         )
         .join("")}
       <label>The one thing that confused or broke <span class="hint">What you expected, and what happened instead.</span>
-        <textarea name="confusion" maxlength="1000" required>${esc(draft.confusion || "")}</textarea>
+        <textarea name="confusion" data-fit maxlength="1000" required>${esc(draft.confusion || "")}</textarea>
       </label>
       <p class="small muted">Sent with your report: how long you took, and your screen (<span class="mono">${esc(deviceLabel())}</span>).</p>
       <p class="error" id="error" role="alert"></p>
@@ -359,10 +364,13 @@ function renderForm() {
     </form>`;
 
   const form = $("#report");
-  form.addEventListener("input", () => {
+  form.addEventListener("input", (event) => {
+    if (event.target.matches("textarea[data-fit]")) fitToText(event.target);
     const f = new FormData(form);
     localStorage.setItem(draftKey, JSON.stringify({ answers: f.getAll("answer"), confusion: f.get("confusion") }));
   });
+  // A saved draft can already be long, so each box fits its text from the start.
+  $$("textarea[data-fit]", form).forEach(fitToText);
   form.addEventListener("submit", send);
 
   clearInterval(timerHandle);

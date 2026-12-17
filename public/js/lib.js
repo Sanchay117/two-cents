@@ -109,6 +109,14 @@ export function deviceLabel() {
   return `${kind}, ${window.innerWidth} px wide`;
 }
 
+// Sizes a text box to its text, so a long answer can be read whole on a phone
+// instead of scrolling inside the box. It's let go to "auto" first so it can
+// shrink again; CSS min-height still sets the smallest it gets.
+export function fitToText(box) {
+  box.style.height = "auto";
+  box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
+}
+
 // ---------- page chrome ----------
 
 // The visitor's random name ("Stranger HXNR") and balance, fetched once per
